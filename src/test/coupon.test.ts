@@ -1,0 +1,122 @@
+import { describe, expect, it } from "vitest";
+
+import { bestSelection, combine, isValue, modelCoupon, modelProbability } from "@/lib/coupon";
+import type { Pick } from "@/lib/coupon";
+import type { Game, Outcome } from "@/lib/feed.functions";
+import type { Prediction } from "@/lib/prediction.functions";
+
+const model: Prediction["prediction"] = {
+  expectedGoals: { home: 1.4, away: 0.3 },
+  probabilities: { home: 0.6, draw: 0.3, away: 0.1 },
+  pick: "1",
+  confidence: 0.6,
+  overUnder: [{ line: 1.5, over: 0.55, under: 0.45 }],
+  bothTeamsScore: 0.2,
+  topScores: [{ score: "1:0", p: 0.25 }],
+};
+
+function outcome(type: number, odd: string, extra: Partial<Outcome> = {}): Outcome {
+  return {
+    key: `${String(type)}-`,
+    type,
+    line: null,
+    exact: null,
+    label: "",
+    odd,
+    blocked: false,
+    ...extra,
+  };
+}
+
+function pick(odd: number, probability: number | null): Pick {
+  return {
+    selection: { gameId: 1, groupId: 1, outcomeKey: "1-" },
+    match: "",
+    market: "",
+    label: "",
+    odd,
+    probability,
+  };
+}
+
+describe("modelProbability", () => {
+  it("reads 1X2 and double chance from the model", () => {
+    expect(modelProbability(1, outcome(2, "3"), model)).toBe(0.3);
+    expect(modelProbability(8, outcome(4, "1.2"), model)).toBeCloseTo(0.9);
+  });
+  it("reads totals by line, both teams score and exact score", () => {
+    expect(modelProbability(17, outcome(10, "2", { line: 1.5 }), model)).toBe(0.45);
+    expect(modelProbability(17, outcome(9, "2", { line: 3.5 }), model)).toBeNull();
+    expect(modelProbability(19, outcome(181, "1.3"), model)).toBeCloseTo(0.8);
+    expect(modelProbability(136, outcome(731, "4", { exact: "1:0" }), model)).toBe(0.25);
+  });
+});
+
+describe("combine", () => {
+  it("multiplies odds and chances", () => {
+    const c = combine([pick(2, 0.5), pick(1.5, 0.6)]);
+    expect(c.odd).toBeCloseTo(3);
+    expect(c.probability).toBeCloseTo(0.3);
+  });
+  it("has no chance when one pick is not covered by the model", () => {
+    expect(combine([pick(2, 0.5), pick(1.5, null)]).probability).toBeNull();
+  });
+});
+
+describe("isValue", () => {
+  it("is true only when chance times odd is above 1", () => {
+    expect(isValue(2.2, 0.5)).toBe(true);
+    expect(isValue(1.8, 0.5)).toBe(false);
+  });
+});
+
+describe("bestSelection", () => {
+  const game: Game = {
+    id: 7,
+    league: "",
+    leagueLogo: null,
+    home: "A",
+    away: "B",
+    homeLogo: null,
+    awayLogo: null,
+    status: "",
+    score: null,
+    start: null,
+    odds: null,
+    markets: [
+      { groupId: 1, name: "1X2", outcomes: [outcome(1, "1.6"), outcome(2, "3")] },
+      {
+        groupId: 8,
+        name: "DC",
+        outcomes: [outcome(4, "1.1"), outcome(5, "1.25", { blocked: true })],
+      },
+      { groupId: 19, name: "BTTS", outcomes: [outcome(181, "1.3")] },
+    ],
+  };
+
+  it("picks the most likely open outcome with odd of at least 1.2", () => {
+    expect(bestSelection(game, model)).toEqual({ gameId: 7, groupId: 19, outcomeKey: "181-" });
+  });
+  it("keeps only the chosen markets", () => {
+    expect(bestSelection(game, model, new Set([1]))).toEqual({
+      gameId: 7,
+      groupId: 1,
+      outcomeKey: "1-",
+    });
+  });
+  it("keeps the wanted number of matches, most likely first", () => {
+    const other: Game = {
+      ...game,
+      id: 8,
+      markets: [{ groupId: 1, name: "1X2", outcomes: [outcome(2, "3")] }],
+    };
+    const models = new Map([
+      [7, model],
+      [8, model],
+    ]);
+    expect(modelCoupon([other, game], models, 1, null)).toEqual([
+      { gameId: 7, groupId: 19, outcomeKey: "181-" },
+    ]);
+    expect(modelCoupon([other, game], models, 5, null)).toHaveLength(2);
+  });
+});

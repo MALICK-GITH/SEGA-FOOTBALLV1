@@ -1,0 +1,78 @@
+import { describe, expect, it } from "vitest";
+import { z } from "zod";
+
+import { MAX_ATTEMPTS, buildBody, save1xBetCoupon, validateLegs } from "@/lib/onexbet-coupon";
+import type { Http, OneXLeg } from "@/lib/onexbet-coupon";
+
+const win: OneXLeg = { gameId: 10, type: 1, param: 0, odd: 2.1, live: true, virtual: true };
+const over: OneXLeg = { gameId: 11, type: 9, param: 2.5, odd: 1.8, live: true, virtual: true };
+
+const bodySchema = z.object({ Type: z.number(), Events: z.array(z.object({ Coef: z.number() })) });
+
+interface Fake {
+  http: Http;
+  urls: Array<string>;
+  bodies: Array<z.infer<typeof bodySchema>>;
+}
+
+function fake(replies: Array<() => Response>): Fake {
+  const urls: Array<string> = [];
+  const bodies: Array<z.infer<typeof bodySchema>> = [];
+  let i = 0;
+  const http: Http = (url, init) => {
+    urls.push(url);
+    bodies.push(bodySchema.parse(JSON.parse(z.string().parse(init.body))));
+    const next = replies[i] ?? replies.at(-1);
+    i++;
+    return next === undefined ? Promise.reject(new Error("none")) : Promise.resolve(next());
+  };
+  return { http, urls, bodies };
+}
+
+const ok = (): Response => new Response(JSON.stringify({ Success: true, Value: "F2PXX" }));
+const refused = (): Response =>
+  new Response(JSON.stringify({ Success: false, Error: "Cote changée", ErrorCode: 12 }));
+const noRefresh = (): Promise<Map<string, number>> => Promise.resolve(new Map<string, number>());
+const fresh = (): Promise<Map<string, number>> =>
+  Promise.resolve(new Map<string, number>([["10:1:0.000", 2.4]]));
+
+describe("1xBet coupon", () => {
+  it("one match is a single bet (Type 1), several a combo (Type 2)", () => {
+    expect(buildBody([win], new Map()).Type).toBe(1);
+    expect(buildBody([win, over], new Map()).Type).toBe(2);
+  });
+
+  it("virtual games use Kind 3, partner 1, Summ '0', Coef = Price", () => {
+    const b = buildBody([win], new Map());
+    expect(b.Events[0]).toMatchObject({ Kind: 3, Coef: 2.1, Price: 2.1, Param: 0 });
+    expect(b.partner).toBe(1);
+    expect(b.Summ).toBe("0");
+  });
+
+  it("over/under needs its line", () => {
+    expect(validateLegs([{ ...over, param: 0 }])).toContain("Seuil");
+    expect(buildBody([over], new Map()).Events[0]?.Param).toBe(2.5);
+  });
+
+  it("returns the official code", async () => {
+    const f = fake([ok]);
+    const r = await save1xBetCoupon([win], f.http, noRefresh);
+    expect(r).toMatchObject({ success: true, code: "F2PXX", host: "1x-bet.com", attempts: 1 });
+  });
+
+  it("falls back to 1xbet.mobi when 1x-bet.com fails", async () => {
+    const f = fake([() => new Response("", { status: 503 }), ok]);
+    const r = await save1xBetCoupon([win], f.http, noRefresh);
+    expect(r.host).toBe("1xbet.mobi");
+    expect(f.urls[1]).toContain("1xbet.mobi");
+  });
+
+  it("retries with refreshed odds, at most 3 times", async () => {
+    const f = fake([refused]);
+    const r = await save1xBetCoupon([win], f.http, fresh);
+    expect(r.success).toBe(false);
+    expect(r.error).toBe("Cote changée");
+    expect(f.bodies).toHaveLength(MAX_ATTEMPTS);
+    expect(f.bodies[1]?.Events[0]?.Coef).toBe(2.4);
+  });
+});

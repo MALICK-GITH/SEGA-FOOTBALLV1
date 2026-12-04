@@ -1,0 +1,23 @@
+name: CI
+
+# Mirrors what a hosting platform runs: install, tests, production build for Node.
+# `npm run lint` is not run here on purpose: it flags `ensureQueryData` as deprecated
+# with the react-query version npm resolves, while Lovable's bun.lock pins a version
+# that has no replacement (`queryClient.query`), so the route loaders cannot be
+# migrated yet without breaking Lovable.
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --no-audit --no-fund
+      - run: npm test
+      - run: npm run build:node

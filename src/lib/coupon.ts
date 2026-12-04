@@ -1,0 +1,172 @@
+import type { Game, Market, Outcome } from "./feed.functions";
+import type { Leg } from "./coldbet-coupon";
+import type { Prediction } from "./prediction.functions";
+
+type Model = Prediction["prediction"];
+
+export interface Selection {
+  gameId: number;
+  groupId: number;
+  outcomeKey: string;
+}
+
+export interface Pick {
+  selection: Selection;
+  match: string;
+  market: string;
+  label: string;
+  odd: number;
+  probability: number | null;
+}
+
+export interface Combined {
+  odd: number;
+  probability: number | null;
+}
+
+// Chance given by the model for one outcome of a market, or null when the model does not cover it.
+export function modelProbability(groupId: number, outcome: Outcome, model: Model): number | null {
+  const p = model.probabilities;
+  if (groupId === 1 || groupId === 8) {
+    const byType = new Map<number, number>([
+      [1, p.home],
+      [2, p.draw],
+      [3, p.away],
+      [4, p.home + p.draw],
+      [5, p.home + p.away],
+      [6, p.draw + p.away],
+    ]);
+    return byType.get(outcome.type) ?? null;
+  }
+  if (groupId === 19) {
+    if (outcome.type === 180) {
+      return model.bothTeamsScore;
+    }
+    return outcome.type === 181 ? 1 - model.bothTeamsScore : null;
+  }
+  if (groupId === 17) {
+    const line = model.overUnder.find((o) => o.line === outcome.line);
+    if (line === undefined) {
+      return null;
+    }
+    if (outcome.type === 9) {
+      return line.over;
+    }
+    return outcome.type === 10 ? line.under : null;
+  }
+  if (groupId === 136 && outcome.exact !== null) {
+    return model.topScores.find((s) => s.score === outcome.exact)?.p ?? null;
+  }
+  return null;
+}
+
+// Total odd is the product of the odds; the model's chance is the product of the chances.
+export function combine(picks: Array<Pick>): Combined {
+  let odd = 1;
+  let probability: number | null = 1;
+  for (const pick of picks) {
+    odd *= pick.odd;
+    probability =
+      probability === null || pick.probability === null ? null : probability * pick.probability;
+  }
+  return { odd, probability };
+}
+
+// A pick is worth it when the model's chance times the odd is above 1.
+export function isValue(odd: number, probability: number | null): boolean {
+  return probability !== null && probability * odd > 1;
+}
+
+function findOutcome(game: Game, s: Selection): { market: Market; outcome: Outcome } | null {
+  const market = game.markets.find((m) => m.groupId === s.groupId);
+  const outcome = market?.outcomes.find((o) => o.key === s.outcomeKey);
+  if (market === undefined || outcome === undefined) {
+    return null;
+  }
+  return { market, outcome };
+}
+
+// Rebuilds a pick from the latest feed so odds stay current; null when the bet is gone or suspended.
+export function toPick(game: Game, s: Selection, model: Model | null): Pick | null {
+  const found = findOutcome(game, s);
+  if (found === null || found.outcome.blocked) {
+    return null;
+  }
+  return {
+    selection: s,
+    match: `${game.home} - ${game.away}`,
+    market: found.market.name,
+    label: found.outcome.label,
+    odd: Number(found.outcome.odd),
+    probability: model === null ? null : modelProbability(s.groupId, found.outcome, model),
+  };
+}
+
+// A coupon pick as a Coldbet leg: SEGA matches are virtual; the feed's parameter carries the line or encoded score.
+export function coldbetLeg(game: Game, s: Selection): Leg | null {
+  const found = findOutcome(game, s);
+  if (found === null || found.outcome.blocked) {
+    return null;
+  }
+  return {
+    gameId: game.id,
+    type: found.outcome.type,
+    param: found.outcome.line ?? 0,
+    storedOdd: Number(found.outcome.odd),
+    sport: "virtual",
+    live: game.score !== null,
+  };
+}
+
+export const MIN_ODD = 1.2;
+
+// The model's choice for one match: the open outcome it rates most likely, among odds of at least MIN_ODD.
+export function bestSelection(
+  game: Game,
+  model: Model,
+  groups: ReadonlySet<number> | null = null,
+): Selection | null {
+  return bestWithChance(game, model, groups)?.s ?? null;
+}
+
+function bestWithChance(
+  game: Game,
+  model: Model,
+  groups: ReadonlySet<number> | null,
+): { s: Selection; p: number } | null {
+  let best: { s: Selection; p: number } | null = null;
+  for (const market of game.markets) {
+    if (groups !== null && !groups.has(market.groupId)) {
+      continue;
+    }
+    for (const outcome of market.outcomes) {
+      const p = modelProbability(market.groupId, outcome, model);
+      if (outcome.blocked || p === null || Number(outcome.odd) < MIN_ODD) {
+        continue;
+      }
+      if (best === null || p > best.p) {
+        best = { s: { gameId: game.id, groupId: market.groupId, outcomeKey: outcome.key }, p };
+      }
+    }
+  }
+  return best;
+}
+
+// The model's coupon: the best pick of each match (only in the chosen markets), keeping the `count` most likely matches.
+export function modelCoupon(
+  games: Array<Game>,
+  models: ReadonlyMap<number, Model | null>,
+  count: number,
+  groups: ReadonlySet<number> | null,
+): Array<Selection> {
+  const found: Array<{ s: Selection; p: number }> = [];
+  for (const g of games) {
+    const model = models.get(g.id) ?? null;
+    const best = model === null ? null : bestWithChance(g, model, groups);
+    if (best !== null) {
+      found.push(best);
+    }
+  }
+  found.sort((a, b) => b.p - a.p);
+  return found.slice(0, Math.max(0, count)).map((f) => f.s);
+}

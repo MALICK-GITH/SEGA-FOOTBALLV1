@@ -1,0 +1,10 @@
+# Deploys the SSR bundle (Netlify functions). Nitro writes static assets to
+# dist/ and server functions to .netlify/functions-internal/ during the build.
+[build]
+  command = "npm run build"
+  publish = "dist"
+
+[build.environment]
+  NODE_VERSION = "22"
+  # Nitro also auto-detects Netlify from its build env; pinned here for determinism.
+  NITRO_PRESET = "netlify"
