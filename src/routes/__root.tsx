@@ -163,6 +163,10 @@ function RootComponent() {
             « Ne te mêle jamais de la vie des autres, regarde juste l&apos;avenir. »
           </p>
         </blockquote>
+        <p className="mt-4 text-xs text-muted-foreground">
+          Interdit aux moins de 18 ans. Parier comporte des risques&nbsp;: endettement, isolement,
+          dépendance. Ne misez jamais plus que ce vous pouvez vous permettre de perdre.
+        </p>
       </footer>
       <Toaster position="bottom-center" />
     </QueryClientProvider>

@@ -4,11 +4,13 @@ import type { ErrorComponentProps } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { useState } from "react";
 import type { ReactElement } from "react";
+import { Switch } from "../components/ui/switch";
 import type { Leg } from "../lib/coldbet-coupon";
 import { createColdbetCode } from "../lib/coldbet.functions";
 import { save1xBetCode } from "../lib/onexbet.functions";
 import { coldbetLeg, combine, modelCoupon, toPick } from "../lib/coupon";
 import type { Pick, Selection } from "../lib/coupon";
+import { IMAGE_FILE, couponPng, downloadBlob } from "../lib/coupon-image";
 import type { Prediction } from "../lib/prediction.functions";
 import { feedQuery, predictionQuery } from "../lib/queries";
 
@@ -174,6 +176,41 @@ function OneXBetCode({ legs }: { legs: Array<Leg> }): ReactElement {
   );
 }
 
+function CouponImage({ picks, odd }: { picks: Array<Pick>; odd: number }): ReactElement {
+  const [failed, setFailed] = useState(false);
+  const download = async (): Promise<void> => {
+    const date = new Intl.DateTimeFormat("fr-FR", {
+      dateStyle: "long",
+      timeStyle: "short",
+    }).format(new Date());
+    const blob = await couponPng(picks, odd, date);
+    if (blob === null) {
+      setFailed(true);
+    } else {
+      downloadBlob(blob, IMAGE_FILE);
+    }
+  };
+  return (
+    <div className="mt-3 border-t pt-3">
+      <button
+        type="button"
+        onClick={() => {
+          setFailed(false);
+          void download();
+        }}
+        className="w-full rounded-md border border-input bg-background px-4 py-2 text-sm font-semibold text-foreground"
+      >
+        Télécharger en image
+      </button>
+      {failed && (
+        <p className="mt-2 text-xs text-destructive">
+          Impossible de créer l&apos;image. Réessayez.
+        </p>
+      )}
+    </div>
+  );
+}
+
 function Slip({ picks, legs }: { picks: Array<Pick>; legs: Array<Leg> }): ReactElement {
   const total = combine(picks);
   return (
@@ -210,6 +247,7 @@ function Slip({ picks, legs }: { picks: Array<Pick>; legs: Array<Leg> }): ReactE
       </table>
       <OneXBetCode legs={legs} />
       <ColdbetCode legs={legs} />
+      <CouponImage picks={picks} odd={total.odd} />
     </section>
   );
 }
@@ -217,6 +255,7 @@ function Slip({ picks, legs }: { picks: Array<Pick>; legs: Array<Leg> }): ReactE
 function CouponPage(): ReactElement {
   const { data: feed } = useSuspenseQuery(feedQuery);
   const predictions = useSuspenseQueries({ queries: feed.games.map((g) => predictionQuery(g)) });
+  const [auto, setAuto] = useState(true);
   const [selections, setSelections] = useState<Map<number, Selection>>(new Map());
 
   const models = new Map<number, Model | null>();
@@ -233,9 +272,19 @@ function CouponPage(): ReactElement {
     }
   }
   const wanted = Math.min(count, feed.games.length);
-  const fillWithModel = (): void => {
-    const chosen = modelCoupon(feed.games, models, wanted, groups.size === 0 ? null : groups);
-    setSelections(new Map(chosen.map((s) => [s.gameId, s])));
+  const markets = groups.size === 0 ? null : groups;
+  // Auto mode follows the feed: the coupon is always the model's current one for these settings.
+  const automatic = modelCoupon(feed.games, models, wanted, markets);
+  const current: Array<Selection> = auto ? automatic : [...selections.values()];
+  const generate = (): void => {
+    setSelections(new Map(automatic.map((s) => [s.gameId, s])));
+  };
+  const setAutoMode = (checked: boolean): void => {
+    setAuto(checked);
+    // Turning auto off keeps the coupon on screen instead of clearing it.
+    if (!checked) {
+      generate();
+    }
   };
   const toggleGroup = (id: number): void => {
     setGroups((prev) => {
@@ -251,7 +300,7 @@ function CouponPage(): ReactElement {
 
   const picks: Array<Pick> = [];
   const legs: Array<Leg> = [];
-  for (const s of selections.values()) {
+  for (const s of current) {
     const game = feed.games.find((g) => g.id === s.gameId);
     const pick = game === undefined ? null : toPick(game, s, models.get(game.id) ?? null);
     if (pick !== null) {
@@ -267,6 +316,10 @@ function CouponPage(): ReactElement {
     <main className="mx-auto min-h-screen max-w-3xl px-4 pt-6">
       <section className="rounded-2xl border bg-card p-4">
         <h2 className="text-sm font-semibold">Coupon automatique</h2>
+        <label className="mt-3 flex items-center gap-2 text-xs">
+          Mode auto
+          <Switch checked={auto} onCheckedChange={setAutoMode} />
+        </label>
         <label className="mt-3 flex items-center gap-2 text-xs">
           Nombre de matchs
           <select
@@ -300,14 +353,20 @@ function CouponPage(): ReactElement {
           ))}
         </div>
       </section>
-      {feed.games.length === 0 ? (
+      {feed.games.length === 0 && (
         <p className="mt-4 rounded-2xl border bg-card p-6 text-center text-sm">
           Aucun match SEGA en cours pour le moment.
         </p>
-      ) : (
+      )}
+      {auto && feed.games.length > 0 && (
+        <p className="mt-4 text-center text-xs text-muted-foreground">
+          Le coupon se met à jour seul quand les réglages ou les matchs changent.
+        </p>
+      )}
+      {!auto && feed.games.length > 0 && (
         <button
           type="button"
-          onClick={fillWithModel}
+          onClick={generate}
           className="mt-4 w-full rounded-2xl bg-primary px-4 py-3 text-sm font-semibold text-primary-foreground"
         >
           Générer un coupon de paris
