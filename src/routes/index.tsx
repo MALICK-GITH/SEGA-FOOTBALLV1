@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import type { ReactElement } from "react";
 import type { Game } from "../lib/feed.functions";
 import { feedQuery } from "../lib/queries";
+import { TelegramBanner } from "../components/telegram-banner";
 
 export const Route = createFileRoute("/")({
   head: () => ({
@@ -168,6 +169,7 @@ function Index(): ReactElement {
       >
         🎟️ Créer un coupon combiné
       </Link>
+      <TelegramBanner />
       {data.error !== null && <p className="mt-4 text-destructive">{data.error}</p>}
       {data.games.length === 0 ? (
         <p className="rounded-xl border p-6 text-center">
