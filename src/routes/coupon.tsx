@@ -5,9 +5,11 @@ import { useServerFn } from "@tanstack/react-start";
 import { useState } from "react";
 import type { ReactElement } from "react";
 import { Switch } from "../components/ui/switch";
+import { TelegramBanner } from "../components/telegram-banner";
 import type { Leg } from "../lib/coldbet-coupon";
 import { createColdbetCode } from "../lib/coldbet.functions";
 import { save1xBetCode } from "../lib/onexbet.functions";
+import { loadWinWinCoupon, saveWinWinCode } from "../lib/winwin.functions";
 import { coldbetLeg, combine, modelCoupon, toPick } from "../lib/coupon";
 import type { Pick, Selection } from "../lib/coupon";
 import { IMAGE_FILE, couponPng, downloadBlob } from "../lib/coupon-image";
@@ -176,6 +178,131 @@ function OneXBetCode({ legs }: { legs: Array<Leg> }): ReactElement {
   );
 }
 
+function WinWinCode({ legs }: { legs: Array<Leg> }): ReactElement {
+  const save = useServerFn(saveWinWinCode);
+  const mutation = useMutation({ mutationFn: save });
+  const [forKey, setForKey] = useState("");
+  const [copied, setCopied] = useState(false);
+  const key = legsKey(legs);
+  const result = forKey === key ? mutation.data : undefined;
+  const winLegs = legs.map((l) => ({
+    gameId: l.gameId,
+    type: l.type,
+    param: l.param,
+    odd: l.storedOdd,
+    live: l.live,
+  }));
+  return (
+    <div className="mt-3 border-t pt-3">
+      <button
+        type="button"
+        disabled={mutation.isPending || legs.length === 0}
+        onClick={() => {
+          setForKey(key);
+          setCopied(false);
+          mutation.mutate({ data: { legs: winLegs } });
+        }}
+        className="w-full rounded-md bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground disabled:opacity-50"
+      >
+        {mutation.isPending ? "Création du code…" : "Créer le code WinWin"}
+      </button>
+      {mutation.isError && forKey === key && (
+        <p className="mt-2 text-xs text-destructive">Impossible de joindre WinWin. Réessayez.</p>
+      )}
+      {result !== undefined && result.error !== null && (
+        <p className="mt-2 text-xs text-destructive">Code WinWin non créé : {result.error}</p>
+      )}
+      {result !== undefined && result.code !== null && (
+        <div className="mt-2 rounded-2xl bg-terminal p-4 text-center text-background">
+          <p className="font-mono text-xs text-hack">&gt; code_coupon_winwin</p>
+          <p className="text-3xl font-bold tracking-widest text-hack" data-testid="winwin-code">
+            {result.code}
+          </p>
+          <button
+            type="button"
+            onClick={() => {
+              void navigator.clipboard.writeText(result.code ?? "").then(() => {
+                setCopied(true);
+                return null;
+              });
+            }}
+            className="mt-2 rounded-md border border-hack px-3 py-1 font-mono text-xs text-hack"
+          >
+            {copied ? "Copié ✓" : "Copier le code"}
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function WinWinLoad(): ReactElement {
+  const load = useServerFn(loadWinWinCoupon);
+  const mutation = useMutation({ mutationFn: load });
+  const [code, setCode] = useState("");
+  const result = mutation.data;
+  const usable = code.trim().length > 0;
+  return (
+    <section className="mt-4 rounded-2xl border bg-card p-4">
+      <h2 className="text-sm font-bold">Charger un coupon WinWin</h2>
+      <p className="mt-1 text-xs text-muted-foreground">
+        Un code de 5 caractères partagé depuis l&apos;onglet Enregistrer / Charger de WinWin.
+      </p>
+      <form
+        className="mt-3 flex gap-2"
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (usable) {
+            mutation.mutate({ data: { code } });
+          }
+        }}
+      >
+        <input
+          value={code}
+          maxLength={8}
+          aria-label="Code coupon WinWin"
+          placeholder="626ZF"
+          onChange={(event) => {
+            setCode(event.target.value.toUpperCase());
+          }}
+          className="min-w-0 flex-1 rounded-md border bg-background px-2 py-1 font-mono text-sm tracking-widest uppercase"
+        />
+        <button
+          type="submit"
+          disabled={mutation.isPending || !usable}
+          className="rounded-md border border-input px-4 py-1 text-sm font-semibold disabled:opacity-50"
+        >
+          {mutation.isPending ? "Chargement…" : "Charger"}
+        </button>
+      </form>
+      {mutation.isError && (
+        <p className="mt-2 text-xs text-destructive">Impossible de joindre WinWin. Réessayez.</p>
+      )}
+      {result !== undefined && result.error !== null && (
+        <p className="mt-2 text-xs text-destructive">{result.error}</p>
+      )}
+      {result !== undefined && result.success && (
+        <ul className="mt-3 grid gap-2 text-xs">
+          {result.events.map((event) => (
+            <li key={event.gameId} className="border-b pb-2">
+              <p className="font-medium">
+                {event.home} - {event.away}
+              </p>
+              <p className="text-muted-foreground">{event.league}</p>
+              <p className="flex justify-between gap-2">
+                <span>
+                  {event.group} · {event.market}
+                </span>
+                <span className="font-semibold tabular-nums">{event.odd}</span>
+              </p>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
 function CouponImage({ picks, odd }: { picks: Array<Pick>; odd: number }): ReactElement {
   const [failed, setFailed] = useState(false);
   const download = async (): Promise<void> => {
@@ -247,6 +374,7 @@ function Slip({ picks, legs }: { picks: Array<Pick>; legs: Array<Leg> }): ReactE
       </table>
       <OneXBetCode legs={legs} />
       <ColdbetCode legs={legs} />
+      <WinWinCode legs={legs} />
       <CouponImage picks={picks} odd={total.odd} />
     </section>
   );
@@ -373,6 +501,8 @@ function CouponPage(): ReactElement {
         </button>
       )}
       {picks.length > 0 && <Slip picks={picks} legs={legs} />}
+      <WinWinLoad />
+      <TelegramBanner compact />
     </main>
   );
 }
