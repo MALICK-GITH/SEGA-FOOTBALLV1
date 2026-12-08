@@ -9,6 +9,7 @@ import { TelegramBanner } from "../components/telegram-banner";
 import type { Leg } from "../lib/coldbet-coupon";
 import { createColdbetCode } from "../lib/coldbet.functions";
 import { save1xBetCode } from "../lib/onexbet.functions";
+import { saveParipesaCode } from "../lib/paripesa.functions";
 import { loadWinWinCoupon, saveWinWinCode } from "../lib/winwin.functions";
 import { coldbetLeg, combine, modelCoupon, toPick } from "../lib/coupon";
 import type { Pick, Selection } from "../lib/coupon";
@@ -304,6 +305,70 @@ function WinWinLoad(): ReactElement {
   );
 }
 
+function ParipesaCode({ legs }: { legs: Array<Leg> }): ReactElement {
+  const save = useServerFn(saveParipesaCode);
+  const mutation = useMutation({ mutationFn: save });
+  const [forKey, setForKey] = useState("");
+  const [copied, setCopied] = useState(false);
+  const key = legsKey(legs);
+  const result = forKey === key ? mutation.data : undefined;
+  const pariLegs = legs.map((l) => ({
+    gameId: l.gameId,
+    type: l.type,
+    param: l.param,
+    odd: l.storedOdd,
+    live: l.live,
+    virtual: l.sport === "virtual",
+  }));
+  return (
+    <div className="mt-3 border-t pt-3">
+      <button
+        type="button"
+        disabled={mutation.isPending || legs.length === 0}
+        onClick={() => {
+          setForKey(key);
+          setCopied(false);
+          mutation.mutate({ data: { legs: pariLegs } });
+        }}
+        className="w-full rounded-md bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground disabled:opacity-50"
+      >
+        {mutation.isPending ? "Création du code…" : "Créer le code Paripesa"}
+      </button>
+      {mutation.isError && forKey === key && (
+        <p className="mt-2 text-xs text-destructive">Impossible de joindre Paripesa. Réessayez.</p>
+      )}
+      {result !== undefined && result.error !== null && (
+        <p className="mt-2 text-xs text-destructive">{result.error}</p>
+      )}
+      {result !== undefined && result.code !== null && (
+        <div className="mt-2 rounded-2xl bg-terminal p-4 text-center text-background">
+          <p className="font-mono text-xs text-hack">&gt; code_coupon_paripesa</p>
+          <p className="text-3xl font-bold tracking-widest text-hack" data-testid="paripesa-code">
+            {result.code}
+          </p>
+          <p className={`text-xs ${result.verified ? "text-primary" : "text-destructive"}`}>
+            {result.verified
+              ? `✓ Vérifié chez Paripesa (${String(result.found ?? 0)}/${String(result.expected)} matchs)`
+              : "Non vérifié : ne pas l'utiliser tel quel"}
+          </p>
+          <button
+            type="button"
+            onClick={() => {
+              void navigator.clipboard.writeText(result.code ?? "").then(() => {
+                setCopied(true);
+                return null;
+              });
+            }}
+            className="mt-2 rounded-md border border-hack px-3 py-1 font-mono text-xs text-hack"
+          >
+            {copied ? "Copié ✓" : "Copier le code"}
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function CouponImage({ picks, odd }: { picks: Array<Pick>; odd: number }): ReactElement {
   const [failed, setFailed] = useState(false);
   const download = async (): Promise<void> => {
@@ -376,6 +441,7 @@ function Slip({ picks, legs }: { picks: Array<Pick>; legs: Array<Leg> }): ReactE
       <OneXBetCode legs={legs} />
       <ColdbetCode legs={legs} />
       <WinWinCode legs={legs} />
+      <ParipesaCode legs={legs} />
       <CouponImage picks={picks} odd={total.odd} />
     </section>
   );
