@@ -42,11 +42,26 @@ describe("1xBet coupon", () => {
     expect(buildBody([win, over], new Map()).Type).toBe(2);
   });
 
-  it("virtual games use Kind 3, partner 1, Summ '0', Coef = Price", () => {
+  it("virtual and live games use Kind 1, a real prematch game Kind 3, partner 1, Summ '0', Coef = Price", () => {
     const b = buildBody([win], new Map());
-    expect(b.Events[0]).toMatchObject({ Kind: 3, Coef: 2.1, Price: 2.1, Param: 0 });
+    expect(b.Events[0]).toMatchObject({ Kind: 1, Coef: 2.1, Price: 2.1, Param: 0 });
     expect(b.partner).toBe(1);
     expect(b.Summ).toBe("0");
+    expect(
+      buildBody([{ ...win, live: false, virtual: false, gameId: 12 }], new Map()).Events[0]?.Kind,
+    ).toBe(3);
+  });
+
+  it("takes the markets the model picks: both teams score, exact score, totals", () => {
+    expect(
+      validateLegs([
+        { ...win, type: 180 },
+        { ...win, gameId: 13, type: 731, param: 2.001 },
+      ]),
+    ).toBeNull();
+    expect(buildBody([{ ...win, type: 731, param: 2.001 }], new Map()).Events[0]?.Param).toBe(
+      2.001,
+    );
   });
 
   it("over/under needs its line", () => {

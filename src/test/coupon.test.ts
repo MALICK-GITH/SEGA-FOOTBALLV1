@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vitest";
 
-import { bestSelection, combine, isValue, modelCoupon, modelProbability } from "@/lib/coupon";
+import {
+  bestSelection,
+  coldbetLeg,
+  combine,
+  isValue,
+  modelCoupon,
+  modelProbability,
+} from "@/lib/coupon";
 import type { Pick } from "@/lib/coupon";
 import type { Game, Outcome } from "@/lib/feed.functions";
 import type { Prediction } from "@/lib/prediction.functions";
@@ -67,6 +74,33 @@ describe("isValue", () => {
   it("is true only when chance times odd is above 1", () => {
     expect(isValue(2.2, 0.5)).toBe(true);
     expect(isValue(1.8, 0.5)).toBe(false);
+  });
+});
+
+describe("coldbetLeg", () => {
+  const game: Game = {
+    id: 7,
+    league: "",
+    leagueLogo: null,
+    home: "A",
+    away: "B",
+    homeLogo: null,
+    awayLogo: null,
+    status: "",
+    score: null,
+    start: null,
+    odds: null,
+    markets: [
+      { groupId: 136, name: "Score exact", outcomes: [outcome(731, "8.5", { exact: "2:1" })] },
+      { groupId: 19, name: "BTTS", outcomes: [outcome(180, "1.9")] },
+    ],
+  };
+
+  it("sends an exact score encoded, not 0 which would buy 0-0", () => {
+    const leg = coldbetLeg(game, { gameId: 7, groupId: 136, outcomeKey: "731-" });
+    expect(leg?.param).toBeCloseTo(2.001);
+    const btts = coldbetLeg(game, { gameId: 7, groupId: 19, outcomeKey: "180-" });
+    expect(btts).toMatchObject({ type: 180, param: 0, sport: "virtual" });
   });
 });
 

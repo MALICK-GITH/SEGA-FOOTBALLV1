@@ -8,6 +8,7 @@ const legSchema = z.object({
   param: z.number(),
   odd: z.number(),
   live: z.boolean(),
+  virtual: z.boolean(),
 });
 
 export const saveWinWinCode = createServerFn({ method: "POST" })

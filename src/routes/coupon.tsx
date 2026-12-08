@@ -191,6 +191,7 @@ function WinWinCode({ legs }: { legs: Array<Leg> }): ReactElement {
     param: l.param,
     odd: l.storedOdd,
     live: l.live,
+    virtual: l.sport === "virtual",
   }));
   return (
     <div className="mt-3 border-t pt-3">

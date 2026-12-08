@@ -59,16 +59,19 @@ export interface OneXResult {
   error: string | null;
 }
 
-const NO_LINE_TYPES = new Set([1, 2, 3, 4, 5, 6]);
-const TOTAL_TYPES = new Set([9, 10]);
+const NO_LINE_TYPES = new Set([1, 2, 3, 4, 5, 6, 180, 181, 182, 183]);
+const LINE_TYPES = new Set([7, 8, 9, 10, 11, 12, 13, 14]);
+const EXACT_SCORE_TYPE = 731;
+const LINE_REQUIRED_TYPES = new Set([9, 10]);
 
 export function oddKey(gameId: number, type: number, param: number): string {
   return `${String(gameId)}:${String(type)}:${param.toFixed(3)}`;
 }
 
-// Live real matches are Kind 1; prematch and virtual games (SEGA, FIFA) are Kind 3.
+// SEGA games are virtual and in play for 1xBet, whatever the feed says: they take Kind 1. Only a real
+// match before kick-off is Kind 3. Checked on the live API: Kind 3 gives "événements terminés".
 export function kindFor(leg: OneXLeg): 1 | 3 {
-  return leg.live && !leg.virtual ? 1 : 3;
+  return leg.virtual || leg.live ? 1 : 3;
 }
 
 export function validateLegs(legs: Array<OneXLeg>): string | null {
@@ -77,10 +80,12 @@ export function validateLegs(legs: Array<OneXLeg>): string | null {
   }
   const games = new Set<number>();
   for (const leg of legs) {
-    if (!NO_LINE_TYPES.has(leg.type) && !TOTAL_TYPES.has(leg.type)) {
+    const known =
+      NO_LINE_TYPES.has(leg.type) || LINE_TYPES.has(leg.type) || leg.type === EXACT_SCORE_TYPE;
+    if (!known) {
       return `Marché non pris en charge par 1xBet (type ${String(leg.type)}).`;
     }
-    if (TOTAL_TYPES.has(leg.type) && !(leg.param > 0)) {
+    if (LINE_REQUIRED_TYPES.has(leg.type) && !(leg.param > 0)) {
       return `Seuil manquant pour le pari Plus/Moins du match ${String(leg.gameId)}.`;
     }
     if (!Number.isFinite(leg.odd) || leg.odd <= 1) {

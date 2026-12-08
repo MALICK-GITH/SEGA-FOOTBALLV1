@@ -11,8 +11,8 @@ import {
 } from "@/lib/winwin-coupon";
 import type { Http, WinWinLeg } from "@/lib/winwin-coupon";
 
-const win: WinWinLeg = { gameId: 10, type: 1, param: 0, odd: 1.504, live: true };
-const over: WinWinLeg = { gameId: 11, type: 9, param: 2.5, odd: 1.8, live: false };
+const win: WinWinLeg = { gameId: 10, type: 1, param: 0, odd: 1.504, live: true, virtual: true };
+const over: WinWinLeg = { gameId: 11, type: 9, param: 2.5, odd: 1.8, live: false, virtual: false };
 
 interface Call {
   url: string;
@@ -86,9 +86,15 @@ describe("WinWin coupon", () => {
     });
   });
 
-  it("keeps the line of a total and makes a live match Kind 1, a prematch one Kind 3", () => {
-    expect(buildBody([{ ...over, live: true }]).Events[0]).toMatchObject({ Kind: 1, Param: 2.5 });
+  it("gives Kind 1 to these virtual matches and accepts both teams score and exact score", () => {
+    expect(buildBody([win]).Events[0]?.Kind).toBe(1);
+    expect(validateLegs([{ ...win, type: 180 }])).toBeNull();
+    expect(validateLegs([{ ...win, type: 731, param: 2.001 }])).toBeNull();
+  });
+
+  it("keeps the line of a total and makes a prematch real match Kind 3", () => {
     expect(buildBody([over]).Events[0]).toMatchObject({ Kind: 3, Param: 2.5 });
+    expect(buildBody([{ ...over, live: true }]).Events[0]?.Kind).toBe(1);
   });
 
   it("asks for the coupon with the code and partner 304", () => {

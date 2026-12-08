@@ -65,11 +65,16 @@ même réponse.
 - `SaveCoupon` accepte le corps du module : `{"Value": "MYBK3", "Success": true}`.
 - Un match du flux Foot TV (id 777454013, Italie - Allemagne) est reconnu par WinWin : le code créé se
   recharge avec `Opp1`/`Opp2`, `Liga`, `MarketName`, `GroupName`, `Coef` et `Start`.
-- **Kind 1 pour un match en cours** (les matchs SEGA en font partie), Kind 3 seulement avant le coup
-  d'envoi. Un Kind 3 sur un match en cours se recharge en « événements terminés » : c'est l'erreur qui
-  a fait corriger la règle.
+- **Kind 1 pour un match en cours ou un match SEGA virtuel**, même quand le flux le dit `nonStarted` :
+  WinWin les voit en jeu. Kind 3 seulement pour un match réel avant le coup d'envoi. Un Kind 3 sur ces
+  matchs se recharge en « événements terminés » — c'était le bug qui cassait la création.
+- **Score exact encodé** : `Param` = domicile + extérieur / 1000 (1:0 → 1.0, 2:1 → 2.001). Un `Param: 0`
+  crée un coupon « Score exact 0-0 », pas la sélection voulue.
+- Marchés acceptés, testés en direct : 1X2, double chance, BTTS (180/181), total avec seuil (9/10),
+  score exact (731).
 - WinWin **recalcule la cote** au chargement : `Coef` 1,5 envoyé, 1,864 rendu pour la même sélection.
   La cote stockée sert de point de départ, pas de vérité.
+- Un coupon créé par le module se recharge : 3 matchs sur 3 retrouvés, `V1` et `Score exact 1-0` compris.
 
 ## Non vérifié
 

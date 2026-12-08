@@ -1,4 +1,5 @@
 import type { Game, Market, Outcome } from "./feed.functions";
+import { encodeScore } from "./coldbet-coupon";
 import type { Leg } from "./coldbet-coupon";
 import type { Prediction } from "./prediction.functions";
 
@@ -102,7 +103,23 @@ export function toPick(game: Game, s: Selection, model: Model | null): Pick | nu
   };
 }
 
-// A coupon pick as a Coldbet leg: SEGA matches are virtual; the feed's parameter carries the line or encoded score.
+// Exact score goes out encoded as home + away / 1000 (2:1 -> 2.001); every other market keeps its line,
+// and 0 when it has none. Sending 0 on an exact score buys 0-0 instead.
+export function legParam(outcome: Outcome): number {
+  if (outcome.exact === null) {
+    return outcome.line ?? 0;
+  }
+  const parts = outcome.exact.split(":");
+  const home = Number(parts[0]);
+  const away = Number(parts[1]);
+  if (!Number.isFinite(home) || !Number.isFinite(away)) {
+    return outcome.line ?? 0;
+  }
+  return encodeScore(home, away);
+}
+
+// A coupon pick as a Coldbet leg: SEGA matches are virtual; the feed's parameter carries the line or the
+// exact score, encoded for the bookmaker.
 export function coldbetLeg(game: Game, s: Selection): Leg | null {
   const found = findOutcome(game, s);
   if (found === null || found.outcome.blocked) {
@@ -111,7 +128,7 @@ export function coldbetLeg(game: Game, s: Selection): Leg | null {
   return {
     gameId: game.id,
     type: found.outcome.type,
-    param: found.outcome.line ?? 0,
+    param: legParam(found.outcome),
     storedOdd: Number(found.outcome.odd),
     sport: "virtual",
     live: game.score !== null,

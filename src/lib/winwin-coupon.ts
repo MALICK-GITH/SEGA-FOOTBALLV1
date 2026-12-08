@@ -28,6 +28,7 @@ export interface WinWinLeg {
   param: number;
   odd: number;
   live: boolean;
+  virtual: boolean;
 }
 
 export interface WinWinEvent {
@@ -87,13 +88,15 @@ export interface LoadResult {
   error: string | null;
 }
 
-const NO_LINE_TYPES = new Set([1, 2, 3, 4, 5, 6]);
-const TOTAL_TYPES = new Set([9, 10]);
+const NO_LINE_TYPES = new Set([1, 2, 3, 4, 5, 6, 180, 181, 182, 183]);
+const LINE_TYPES = new Set([7, 8, 9, 10, 11, 12, 13, 14]);
+const EXACT_SCORE_TYPE = 731;
+const LINE_REQUIRED_TYPES = new Set([9, 10]);
 
-// Live events (SEGA virtual games included) are Kind 1; only prematch games are Kind 3. Checked on the
-// live API: a Kind 3 code for an in-play match comes back as "événements terminés".
+// SEGA games are virtual and in play for WinWin, whatever the feed says: they take Kind 1. Only a real
+// match before kick-off is Kind 3. Checked on the live API: Kind 3 gives "événements terminés".
 export function kindFor(leg: WinWinLeg): 1 | 3 {
-  return leg.live ? 1 : 3;
+  return leg.virtual || leg.live ? 1 : 3;
 }
 
 export function validateLegs(legs: ReadonlyArray<WinWinLeg>): string | null {
@@ -102,10 +105,12 @@ export function validateLegs(legs: ReadonlyArray<WinWinLeg>): string | null {
   }
   const games = new Set<number>();
   for (const leg of legs) {
-    if (!NO_LINE_TYPES.has(leg.type) && !TOTAL_TYPES.has(leg.type)) {
+    const known =
+      NO_LINE_TYPES.has(leg.type) || LINE_TYPES.has(leg.type) || leg.type === EXACT_SCORE_TYPE;
+    if (!known) {
       return `Marché non pris en charge par WinWin (type ${String(leg.type)}).`;
     }
-    if (TOTAL_TYPES.has(leg.type) && !(leg.param > 0)) {
+    if (LINE_REQUIRED_TYPES.has(leg.type) && !(leg.param > 0)) {
       return `Seuil manquant pour le pari Plus/Moins du match ${String(leg.gameId)}.`;
     }
     if (!Number.isFinite(leg.odd) || leg.odd <= 1) {
