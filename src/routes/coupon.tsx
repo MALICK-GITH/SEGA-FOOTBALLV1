@@ -7,6 +7,7 @@ import type { ReactElement } from "react";
 import { CouponCodes } from "../components/coupon-codes";
 import { Switch } from "../components/ui/switch";
 import { TelegramBanner } from "../components/telegram-banner";
+import { VideoPromo } from "../components/video-promo";
 import type { Leg } from "../lib/coldbet-coupon";
 import { loadWinWinCoupon } from "../lib/winwin.functions";
 import { coldbetLeg, combine, modelCoupon, toPick } from "../lib/coupon";
@@ -329,6 +330,7 @@ function CouponPage(): ReactElement {
       )}
       {picks.length > 0 && <Slip picks={picks} legs={legs} />}
       <WinWinLoad />
+      <VideoPromo compact />
       <TelegramBanner compact />
     </main>
   );
