@@ -1,0 +1,103 @@
+import type { CreateResult as ColdbetResult, Leg } from "./coldbet-coupon";
+import type { OneXResult } from "./onexbet-coupon";
+import type { SaveResult as ParipesaResult } from "./paripesa-coupon";
+import type { SaveResult as WinWinResult } from "./winwin-coupon";
+
+export type BookmakerKey = "onex" | "coldbet" | "winwin" | "paripesa";
+
+export interface CodeRow {
+  key: BookmakerKey;
+  label: string;
+  code: string | null;
+  // true only when the bookmaker let the code be read back; null when it is not checked at all.
+  verified: boolean | null;
+  detail: string;
+  warnings: Array<string>;
+  error: string | null;
+}
+
+// The four server functions answer in their own shapes; this is the one shape the page shows.
+export interface CodeResults {
+  onex: OneXResult | null;
+  coldbet: ColdbetResult | null;
+  winwin: WinWinResult | null;
+  paripesa: ParipesaResult | null;
+}
+
+// Errors raised outside a bookmaker result (network, thrown handler) are added by the caller.
+export type CodeErrors = Partial<Record<BookmakerKey, string>>;
+
+function row(key: BookmakerKey, label: string): CodeRow {
+  return { key, label, code: null, verified: null, detail: "", warnings: [], error: null };
+}
+
+const UNVERIFIED = "Non vérifié : ne pas l'utiliser tel quel";
+const NO_CHECK = "Code créé · vérification non disponible";
+
+export function codeRows(results: CodeResults, errors: CodeErrors = {}): Array<CodeRow> {
+  const onex = row("onex", "1xBet");
+  if (results.onex !== null) {
+    onex.code = results.onex.code;
+    onex.error = results.onex.error;
+    if (results.onex.code !== null) {
+      onex.detail = NO_CHECK;
+    }
+  }
+
+  const coldbet = row("coldbet", "Coldbet");
+  if (results.coldbet !== null) {
+    coldbet.code = results.coldbet.code;
+    coldbet.error = results.coldbet.error;
+    coldbet.verified = results.coldbet.verified;
+    coldbet.warnings = results.coldbet.warnings;
+    if (results.coldbet.code !== null) {
+      coldbet.detail = results.coldbet.verified ? "✓ Vérifié chez Coldbet" : UNVERIFIED;
+    }
+  }
+
+  const winwin = row("winwin", "WinWin");
+  if (results.winwin !== null) {
+    winwin.code = results.winwin.code;
+    winwin.error = results.winwin.error;
+    if (results.winwin.code !== null) {
+      winwin.detail = NO_CHECK;
+    }
+  }
+
+  const paripesa = row("paripesa", "Paripesa");
+  if (results.paripesa !== null) {
+    paripesa.code = results.paripesa.code;
+    paripesa.error = results.paripesa.error;
+    paripesa.verified = results.paripesa.verified;
+    if (results.paripesa.code !== null) {
+      const found = results.paripesa.found ?? 0;
+      paripesa.detail = results.paripesa.verified
+        ? `✓ Vérifié chez Paripesa (${String(found)}/${String(results.paripesa.expected)} matchs)`
+        : UNVERIFIED;
+    }
+  }
+
+  const rows = [onex, coldbet, winwin, paripesa];
+  for (const line of rows) {
+    line.error ??= errors[line.key] ?? null;
+  }
+  return rows;
+}
+
+export function codesSummary(rows: Array<CodeRow>): string {
+  const ready = rows.filter((r) => r.code !== null).length;
+  if (ready === 0) {
+    return "Aucun code pour le moment.";
+  }
+  const checkable = rows.filter((r) => r.verified !== null).length;
+  const verified = rows.filter((r) => r.verified === true).length;
+  if (checkable === 0) {
+    return `${String(ready)}/${String(rows.length)} codes prêts`;
+  }
+  return `${String(ready)}/${String(rows.length)} codes prêts · ${String(verified)}/${String(checkable)} vérifiés`;
+}
+
+// A code belongs to one set of legs; changing the coupon must clear what is on screen.
+export function legsKey(legs: Array<Leg>): string {
+  return legs.map((l) => `${String(l.gameId)}:${String(l.type)}:${String(l.param)}`).join("|");
+}
