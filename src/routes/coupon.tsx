@@ -330,7 +330,7 @@ function CouponPage(): ReactElement {
       )}
       {picks.length > 0 && <Slip picks={picks} legs={legs} />}
       <WinWinLoad />
-      <VideoPromo compact />
+      <VideoPromo />
       <TelegramBanner compact />
     </main>
   );

@@ -3,10 +3,9 @@ import { Link, createFileRoute, useRouter } from "@tanstack/react-router";
 import type { ErrorComponentProps } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import type { ReactElement } from "react";
+import { ChannelPromo } from "../components/channel-promo";
 import type { Game } from "../lib/feed.functions";
 import { feedQuery } from "../lib/queries";
-import { TelegramBanner } from "../components/telegram-banner";
-import { VideoPromo } from "../components/video-promo";
 
 export const Route = createFileRoute("/")({
   head: () => ({
@@ -170,8 +169,7 @@ function Index(): ReactElement {
       >
         🎟️ Créer un coupon combiné
       </Link>
-      <VideoPromo />
-      <TelegramBanner />
+      <ChannelPromo />
       {data.error !== null && <p className="mt-4 text-destructive">{data.error}</p>}
       {data.games.length === 0 ? (
         <p className="rounded-xl border p-6 text-center">
