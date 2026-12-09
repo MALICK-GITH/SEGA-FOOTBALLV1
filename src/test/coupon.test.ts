@@ -13,6 +13,8 @@ import type { Game, Outcome } from "@/lib/feed.functions";
 import type { Prediction } from "@/lib/prediction.functions";
 
 const model: Prediction["prediction"] = {
+  home: "Guinée",
+  away: "Corée",
   expectedGoals: { home: 1.4, away: 0.3 },
   probabilities: { home: 0.6, draw: 0.3, away: 0.1 },
   pick: "1",
@@ -20,6 +22,19 @@ const model: Prediction["prediction"] = {
   overUnder: [{ line: 1.5, over: 0.55, under: 0.45 }],
   bothTeamsScore: 0.2,
   topScores: [{ score: "1:0", p: 0.25 }],
+  markets: {
+    doubleChance: { homeOrDraw: 0.9, homeOrAway: 0.7, drawOrAway: 0.4 },
+    teamTotals: {
+      home: [{ line: 0.5, over: 0.5, under: 0.5 }],
+      away: [{ line: 0.5, over: 0.3, under: 0.7 }],
+    },
+    parity: { even: 0.55, odd: 0.45 },
+    handicaps: {
+      home: [{ line: -0.5, win: 0.55, push: 0, lose: 0.45 }],
+      away: [{ line: 0.5, win: 0.3, push: 0, lose: 0.7 }],
+    },
+  },
+  scoreDistribution: [{ home: 2, away: 1, p: 0.12 }],
 };
 
 function outcome(type: number, odd: string, extra: Partial<Outcome> = {}): Outcome {
@@ -56,6 +71,24 @@ describe("modelProbability", () => {
     expect(modelProbability(17, outcome(9, "2", { line: 3.5 }), model)).toBeNull();
     expect(modelProbability(19, outcome(181, "1.3"), model)).toBeCloseTo(0.8);
     expect(modelProbability(136, outcome(731, "4", { exact: "1:0" }), model)).toBe(0.25);
+  });
+  it("reads handicaps for both teams by line", () => {
+    expect(modelProbability(2, outcome(7, "2", { line: -0.5 }), model)).toBe(0.55);
+    expect(modelProbability(2, outcome(8, "2", { line: 0.5 }), model)).toBe(0.3);
+    expect(modelProbability(2, outcome(7, "2", { line: 2.5 }), model)).toBeNull();
+  });
+  it("reads team totals, parity and the full score grid", () => {
+    expect(modelProbability(15, outcome(11, "2", { line: 0.5 }), model)).toBe(0.5);
+    expect(modelProbability(62, outcome(14, "2", { line: 0.5 }), model)).toBe(0.7);
+    expect(modelProbability(14, outcome(182, "2"), model)).toBe(0.55);
+    expect(modelProbability(14, outcome(183, "2"), model)).toBe(0.45);
+    expect(modelProbability(136, outcome(731, "4", { exact: "2:1" }), model)).toBe(0.12);
+  });
+  it("returns null when the model has no markets at all", () => {
+    const bare: Prediction["prediction"] = { ...model, markets: undefined };
+    expect(modelProbability(2, outcome(7, "2", { line: -0.5 }), bare)).toBeNull();
+    expect(modelProbability(14, outcome(182, "2"), bare)).toBeNull();
+    expect(modelProbability(15, outcome(11, "2", { line: 0.5 }), bare)).toBeNull();
   });
 });
 

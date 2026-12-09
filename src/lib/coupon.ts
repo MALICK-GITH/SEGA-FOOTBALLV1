@@ -39,6 +39,43 @@ export function modelProbability(groupId: number, outcome: Outcome, model: Model
     ]);
     return byType.get(outcome.type) ?? null;
   }
+  if (groupId === 2) {
+    const markets = model.markets;
+    if (markets === undefined) {
+      return null;
+    }
+    if (outcome.type === 7) {
+      return lineAt(markets.handicaps.home, outcome.line)?.win ?? null;
+    }
+    return outcome.type === 8 ? (lineAt(markets.handicaps.away, outcome.line)?.win ?? null) : null;
+  }
+  if (groupId === 14) {
+    const parity = model.markets?.parity;
+    if (parity === undefined) {
+      return null;
+    }
+    if (outcome.type === 182) {
+      return parity.even;
+    }
+    return outcome.type === 183 ? parity.odd : null;
+  }
+  if (groupId === 15 || groupId === 62) {
+    const markets = model.markets;
+    if (markets === undefined) {
+      return null;
+    }
+    const rows = groupId === 15 ? markets.teamTotals.home : markets.teamTotals.away;
+    const row = lineAt(rows, outcome.line);
+    if (row === undefined) {
+      return null;
+    }
+    const over = groupId === 15 ? 11 : 13;
+    const under = groupId === 15 ? 12 : 14;
+    if (outcome.type === over) {
+      return row.over;
+    }
+    return outcome.type === under ? row.under : null;
+  }
   if (groupId === 19) {
     if (outcome.type === 180) {
       return model.bothTeamsScore;
@@ -56,9 +93,27 @@ export function modelProbability(groupId: number, outcome: Outcome, model: Model
     return outcome.type === 10 ? line.under : null;
   }
   if (groupId === 136 && outcome.exact !== null) {
+    // The full score grid beats topScores, which only keeps the five most likely scores.
+    const parts = outcome.exact.split(":");
+    const home = Number(parts[0]);
+    const away = Number(parts[1]);
+    const cells = model.scoreDistribution;
+    if (cells !== undefined && Number.isFinite(home) && Number.isFinite(away)) {
+      const cell = cells.find((c) => c.home === home && c.away === away);
+      if (cell !== undefined) {
+        return cell.p;
+      }
+    }
     return model.topScores.find((s) => s.score === outcome.exact)?.p ?? null;
   }
   return null;
+}
+
+function lineAt<T extends { line: number }>(rows: Array<T>, line: number | null): T | undefined {
+  if (line === null) {
+    return undefined;
+  }
+  return rows.find((row) => Math.abs(row.line - line) < 0.001);
 }
 
 // Total odd is the product of the odds; the model's chance is the product of the chances.

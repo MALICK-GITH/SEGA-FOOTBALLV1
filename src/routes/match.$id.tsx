@@ -1,7 +1,7 @@
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { Link, createFileRoute, notFound, useRouter } from "@tanstack/react-router";
 import type { ErrorComponentProps } from "@tanstack/react-router";
-import type { ReactElement } from "react";
+import type { ReactElement, ReactNode } from "react";
 import type { Game } from "../lib/feed.functions";
 import type { Prediction } from "../lib/prediction.functions";
 import { firstHalfScores } from "../lib/half-time";
@@ -57,6 +57,11 @@ function pct(p: number): string {
   return `${String(Math.round(p * 100))} %`;
 }
 
+function day(iso: string): string {
+  const [y, m, d] = iso.slice(0, 10).split("-");
+  return `${d}/${m}/${y}`;
+}
+
 function pickLabel(pick: string, game: Game): string {
   if (pick === "1") {
     return `Victoire ${game.home}`;
@@ -65,6 +70,23 @@ function pickLabel(pick: string, game: Game): string {
     return `Victoire ${game.away}`;
   }
   return "Match nul";
+}
+
+function oddNumber(odd: string | null): number | null {
+  if (odd === null) {
+    return null;
+  }
+  const value = Number(odd);
+  return Number.isFinite(value) ? value : null;
+}
+
+// The model's chance against the bookmaker's odd: above 1 the bet is worth it.
+function edgePct(p: number, oddValue: number | null): string | null {
+  if (oddValue === null || oddValue <= 0) {
+    return null;
+  }
+  const edge = Math.round((p * oddValue - 1) * 100);
+  return `${edge >= 0 ? "+" : ""}${String(edge)} %`;
 }
 
 function Bar({ label, value }: { label: string; value: number }): ReactElement {
@@ -84,7 +106,20 @@ function Bar({ label, value }: { label: string; value: number }): ReactElement {
   );
 }
 
-function Card({ title, children }: { title: string; children: ReactElement }): ReactElement {
+function OddsLine({ oddValue, p }: { oddValue: number | null; p: number }): ReactElement | null {
+  const edge = edgePct(p, oddValue);
+  if (oddValue === null || edge === null) {
+    return null;
+  }
+  return (
+    <p className="mt-0.5 flex justify-between gap-2 text-[11px] text-muted-foreground">
+      <span>Cote {oddValue}</span>
+      <span className={p * oddValue > 1 ? "font-semibold text-primary" : ""}>Valeur {edge}</span>
+    </p>
+  );
+}
+
+function Card({ title, children }: { title: string; children: ReactNode }): ReactElement {
   return (
     <section className="rounded-xl border bg-card p-4">
       <h2 className="mb-3 text-sm font-semibold">{title}</h2>
@@ -93,8 +128,29 @@ function Card({ title, children }: { title: string; children: ReactElement }): R
   );
 }
 
+const HANDICAP_LINES = [-1.5, -0.5, 0.5, 1.5];
+const TEAM_TOTAL_LINES = new Set([0.5, 1.5, 2.5]);
+
 function PredictionView({ game, p }: { game: Game; p: Prediction }): ReactElement {
   const pr = p.prediction;
+  const markets = pr.markets;
+  const doubleChance = markets?.doubleChance ?? {
+    homeOrDraw: pr.probabilities.home + pr.probabilities.draw,
+    homeOrAway: pr.probabilities.home + pr.probabilities.away,
+    drawOrAway: pr.probabilities.draw + pr.probabilities.away,
+  };
+  const cells = pr.scoreDistribution ?? [];
+  const maxCell = cells.reduce((max, cell) => Math.max(max, cell.p), 0);
+  const grid = cells.filter((cell) => cell.home <= 5 && cell.away <= 5);
+  const handicaps = markets?.handicaps;
+  const totals = markets?.teamTotals;
+  const teamRows =
+    totals === undefined
+      ? []
+      : [
+          ...totals.home.map((row) => ({ team: game.home, row })),
+          ...totals.away.map((row) => ({ team: game.away, row })),
+        ].filter((entry) => TEAM_TOTAL_LINES.has(entry.row.line));
   return (
     <div className="grid gap-3">
       <section className="rounded-xl border-2 border-primary bg-card p-5 text-center">
@@ -102,7 +158,8 @@ function PredictionView({ game, p }: { game: Game; p: Prediction }): ReactElemen
         <p className="mt-1 text-2xl font-bold">{pickLabel(pr.pick, game)}</p>
         <p className="mt-1 text-sm text-primary">Confiance {pct(pr.confidence)}</p>
         <p className="mt-2 text-xs text-muted-foreground">
-          Score le plus probable : {pr.topScores[0]?.score.replace(":", " - ") ?? "—"}
+          Score le plus probable : {pr.topScores[0]?.score.replace(":", " - ") ?? "—"} · buts
+          attendus {pr.expectedGoals.home.toFixed(2)} - {pr.expectedGoals.away.toFixed(2)}
         </p>
       </section>
       <Card title="IA — Scores exacts probables à la mi-temps">
@@ -119,10 +176,32 @@ function PredictionView({ game, p }: { game: Game; p: Prediction }): ReactElemen
       </Card>
       <Card title="Probabilités 1 · X · 2">
         <div className="grid gap-3">
-          <Bar label={`1 — ${game.home}`} value={pr.probabilities.home} />
-          <Bar label="X — Nul" value={pr.probabilities.draw} />
-          <Bar label={`2 — ${game.away}`} value={pr.probabilities.away} />
+          <div>
+            <Bar label={`1 — ${game.home}`} value={pr.probabilities.home} />
+            <OddsLine oddValue={oddNumber(game.odds?.home ?? null)} p={pr.probabilities.home} />
+          </div>
+          <div>
+            <Bar label="X — Nul" value={pr.probabilities.draw} />
+            <OddsLine oddValue={oddNumber(game.odds?.draw ?? null)} p={pr.probabilities.draw} />
+          </div>
+          <div>
+            <Bar label={`2 — ${game.away}`} value={pr.probabilities.away} />
+            <OddsLine oddValue={oddNumber(game.odds?.away ?? null)} p={pr.probabilities.away} />
+          </div>
         </div>
+        <p className="mt-3 text-[11px] text-muted-foreground">Double chance</p>
+        <ul className="mt-1 grid grid-cols-3 gap-2 text-center text-[11px]">
+          {[
+            { label: "1X", value: doubleChance.homeOrDraw },
+            { label: "12", value: doubleChance.homeOrAway },
+            { label: "X2", value: doubleChance.drawOrAway },
+          ].map((entry) => (
+            <li key={entry.label} className="rounded-md bg-muted px-1 py-1.5">
+              <span className="block font-semibold tabular-nums">{pct(entry.value)}</span>
+              <span className="text-muted-foreground">{entry.label}</span>
+            </li>
+          ))}
+        </ul>
       </Card>
       <Card title="Buts attendus">
         <div className="grid grid-cols-2 gap-2 text-center">
@@ -147,12 +226,83 @@ function PredictionView({ game, p }: { game: Game; p: Prediction }): ReactElemen
           ))}
         </ul>
       </Card>
+      {teamRows.length > 0 && (
+        <Card title="Total de buts par équipe">
+          <table className="w-full text-left text-xs">
+            <thead className="text-muted-foreground">
+              <tr className="border-b">
+                <th className="py-1.5 font-medium">Équipe</th>
+                <th className="py-1.5 font-medium">Ligne</th>
+                <th className="py-1.5 text-right font-medium">Plus</th>
+                <th className="py-1.5 text-right font-medium">Moins</th>
+              </tr>
+            </thead>
+            <tbody>
+              {teamRows.map((entry) => (
+                <tr key={`${entry.team}-${String(entry.row.line)}`} className="border-b">
+                  <td className="max-w-24 truncate py-1.5">{entry.team}</td>
+                  <td className="py-1.5 tabular-nums">{entry.row.line}</td>
+                  <td className="py-1.5 text-right tabular-nums">{pct(entry.row.over)}</td>
+                  <td className="py-1.5 text-right tabular-nums">{pct(entry.row.under)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </Card>
+      )}
+      {handicaps !== undefined && (
+        <Card title="Handicaps">
+          <table className="w-full text-left text-xs">
+            <thead className="text-muted-foreground">
+              <tr className="border-b">
+                <th className="py-1.5 font-medium">Ligne</th>
+                <th className="py-1.5 text-right font-medium">
+                  <span className="block max-w-24 truncate">{game.home}</span>
+                  <span className="block">gagne</span>
+                </th>
+                <th className="py-1.5 text-right font-medium">
+                  <span className="block max-w-24 truncate">{game.away}</span>
+                  <span className="block">gagne</span>
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {HANDICAP_LINES.map((line) => {
+                const home = handicaps.home.find((row) => Math.abs(row.line - line) < 0.001);
+                const away = handicaps.away.find((row) => Math.abs(row.line - line) < 0.001);
+                return (
+                  <tr key={line} className="border-b">
+                    <td className="py-1.5 tabular-nums">{line > 0 ? `+${String(line)}` : line}</td>
+                    <td className="py-1.5 text-right tabular-nums">
+                      {home === undefined ? "—" : pct(home.win)}
+                    </td>
+                    <td className="py-1.5 text-right tabular-nums">
+                      {away === undefined ? "—" : pct(away.win)}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+          <p className="mt-2 text-[11px] text-muted-foreground">
+            Chance de gagner le pari handicap appliqué à chaque équipe.
+          </p>
+        </Card>
+      )}
       <Card title="Les deux équipes marquent">
         <div className="grid gap-3">
           <Bar label="Oui" value={pr.bothTeamsScore} />
           <Bar label="Non" value={1 - pr.bothTeamsScore} />
         </div>
       </Card>
+      {markets !== undefined && (
+        <Card title="Pair / impair">
+          <div className="grid gap-3">
+            <Bar label="Pair" value={markets.parity.even} />
+            <Bar label="Impair" value={markets.parity.odd} />
+          </div>
+        </Card>
+      )}
       <Card title="Scores exacts les plus probables">
         <ul className="grid grid-cols-5 gap-2 text-center text-xs">
           {pr.topScores.map((s) => (
@@ -163,6 +313,31 @@ function PredictionView({ game, p }: { game: Game; p: Prediction }): ReactElemen
           ))}
         </ul>
       </Card>
+      {grid.length > 0 && (
+        <Card title="Distribution des scores">
+          <ul className="grid grid-cols-6 gap-1 text-center text-[11px]">
+            {grid.map((cell) => (
+              <li
+                key={`${String(cell.home)}-${String(cell.away)}`}
+                className="relative overflow-hidden rounded-md border px-1 py-1.5"
+              >
+                <span
+                  aria-hidden
+                  className="absolute inset-0 bg-primary"
+                  style={{ opacity: maxCell === 0 ? 0 : 0.06 + 0.7 * (cell.p / maxCell) }}
+                />
+                <span className="relative block font-mono font-semibold">
+                  {cell.home}-{cell.away}
+                </span>
+                <span className="relative block text-muted-foreground">{pct(cell.p)}</span>
+              </li>
+            ))}
+          </ul>
+          <p className="mt-2 text-[11px] text-muted-foreground">
+            Buts {game.home} - {game.away}, domicile en premier.
+          </p>
+        </Card>
+      )}
       {pr.h2h !== undefined && (
         <Card title={`Confrontations passées (${String(pr.h2h.played)})`}>
           <div className="grid grid-cols-3 gap-2 text-center text-xs">
@@ -195,10 +370,46 @@ function PredictionView({ game, p }: { game: Game; p: Prediction }): ReactElemen
           </div>
         </Card>
       )}
-      <p className="text-center text-xs text-muted-foreground">
-        Modèle basé sur {p.model.matches.toLocaleString("fr-FR")} matchs
-        {p.model.backtest === undefined ? "" : ` · précision ${pct(p.model.backtest.accuracy)}`}
-      </p>
+      <Card title="Le modèle">
+        <dl className="grid gap-1 text-xs">
+          <div className="flex justify-between gap-2">
+            <dt className="text-muted-foreground">Ligue</dt>
+            <dd className="truncate text-right">{p.model.league}</dd>
+          </div>
+          <div className="flex justify-between gap-2">
+            <dt className="text-muted-foreground">Matchs appris</dt>
+            <dd className="tabular-nums">{p.model.matches.toLocaleString("fr-FR")}</dd>
+          </div>
+          <div className="flex justify-between gap-2">
+            <dt className="text-muted-foreground">Période</dt>
+            <dd className="tabular-nums">
+              {day(p.model.from)} → {day(p.model.to)}
+            </dd>
+          </div>
+          <div className="flex justify-between gap-2">
+            <dt className="text-muted-foreground">Moyenne de buts</dt>
+            <dd className="tabular-nums">{p.model.avgGoals.toFixed(2)}</dd>
+          </div>
+          <div className="flex justify-between gap-2">
+            <dt className="text-muted-foreground">Backtest</dt>
+            <dd className="tabular-nums">
+              {pct(p.model.backtest.accuracy)} sur {p.model.backtest.tested.toLocaleString("fr-FR")}
+            </dd>
+          </div>
+          <div className="flex justify-between gap-2">
+            <dt className="text-muted-foreground">Hasard · log loss</dt>
+            <dd className="tabular-nums">
+              {pct(p.model.backtest.baseline)} · {p.model.backtest.logloss.toFixed(3)}
+            </dd>
+          </div>
+        </dl>
+        <p className="mt-2 text-[11px] text-muted-foreground">
+          Couverts : {p.model.marketCoverage.supported.join(", ")}.
+        </p>
+        <p className="mt-1 text-[11px] text-muted-foreground">
+          {p.model.marketCoverage.availability}
+        </p>
+      </Card>
     </div>
   );
 }

@@ -10,8 +10,9 @@ import { TelegramBanner } from "../components/telegram-banner";
 import { VideoPromo } from "../components/video-promo";
 import type { Leg } from "../lib/coldbet-coupon";
 import { loadWinWinCoupon } from "../lib/winwin.functions";
-import { coldbetLeg, combine, modelCoupon, toPick } from "../lib/coupon";
+import { coldbetLeg, combine, isValue, modelCoupon, toPick } from "../lib/coupon";
 import type { Pick, Selection } from "../lib/coupon";
+import { legsKey } from "../lib/coupon-codes";
 import { IMAGE_FILE, couponPng, downloadBlob } from "../lib/coupon-image";
 import type { Prediction } from "../lib/prediction.functions";
 import { feedQuery, predictionQuery } from "../lib/queries";
@@ -133,6 +134,10 @@ function WinWinLoad(): ReactElement {
   );
 }
 
+function pct(p: number): string {
+  return `${String(Math.round(p * 100))} %`;
+}
+
 function CouponImage({ picks, odd }: { picks: Array<Pick>; odd: number }): ReactElement {
   const [failed, setFailed] = useState(false);
   const download = async (): Promise<void> => {
@@ -170,38 +175,78 @@ function CouponImage({ picks, odd }: { picks: Array<Pick>; odd: number }): React
 
 function Slip({ picks, legs }: { picks: Array<Pick>; legs: Array<Leg> }): ReactElement {
   const total = combine(picks);
+  const covered = picks.filter((p) => p.probability !== null).length;
+  const edge =
+    total.probability === null ? null : Math.round((total.probability * total.odd - 1) * 100);
+  const value = isValue(total.odd, total.probability);
   return (
-    <section aria-label="Coupon de paris" className="mt-4 rounded-2xl border bg-card p-4">
-      <h2 className="text-sm font-bold">Coupon de paris</h2>
-      <table className="mt-3 w-full text-left text-xs">
-        <thead className="text-muted-foreground">
-          <tr className="border-b">
-            <th className="py-2 font-medium">Match</th>
-            <th className="py-2 font-medium">Pari</th>
-            <th className="py-2 text-right font-medium">Cote</th>
-          </tr>
-        </thead>
-        <tbody>
-          {picks.map((p) => (
-            <tr key={p.selection.gameId} className="border-b align-top">
-              <td className="py-2 pr-2 font-medium">{p.match}</td>
-              <td className="py-2 pr-2">
-                <span className="block text-muted-foreground">{p.market}</span>
-                {p.label}
-              </td>
-              <td className="py-2 text-right font-semibold tabular-nums">{p.odd}</td>
+    <section
+      aria-label="Coupon de paris"
+      className="mt-4 rounded-2xl border bg-card p-4 motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-bottom-2 motion-safe:duration-300"
+    >
+      <div className="flex items-baseline justify-between gap-2">
+        <h2 className="text-sm font-bold">Coupon de paris</h2>
+        <span className="rounded-full bg-muted px-2 py-0.5 font-mono text-[10px] text-muted-foreground">
+          {String(picks.length)} sélection{picks.length > 1 ? "s" : ""}
+        </span>
+      </div>
+      {/* Keyed by the legs so a new coupon fades in instead of mutating in place. */}
+      <div
+        key={legsKey(legs)}
+        className="motion-safe:animate-in motion-safe:fade-in motion-safe:duration-300"
+      >
+        <table className="mt-3 w-full text-left text-xs">
+          <thead className="text-muted-foreground">
+            <tr className="border-b">
+              <th className="py-2 font-medium">Match</th>
+              <th className="py-2 font-medium">Pari</th>
+              <th className="hidden py-2 text-right font-medium sm:table-cell">Chance</th>
+              <th className="py-2 text-right font-medium">Cote</th>
             </tr>
-          ))}
-        </tbody>
-        <tfoot>
-          <tr>
-            <td colSpan={2} className="pt-2 font-semibold">
-              Cote totale
-            </td>
-            <td className="pt-2 text-right font-bold tabular-nums">{total.odd.toFixed(2)}</td>
-          </tr>
-        </tfoot>
-      </table>
+          </thead>
+          <tbody>
+            {picks.map((p) => (
+              <tr key={p.selection.gameId} className="border-b align-top">
+                <td className="py-2 pr-2 font-medium">{p.match}</td>
+                <td className="py-2 pr-2">
+                  <span className="block text-muted-foreground">{p.market}</span>
+                  {p.label}
+                </td>
+                <td className="hidden py-2 text-right tabular-nums text-muted-foreground sm:table-cell">
+                  {p.probability === null ? "—" : pct(p.probability)}
+                </td>
+                <td className="py-2 text-right font-semibold tabular-nums">{p.odd}</td>
+              </tr>
+            ))}
+          </tbody>
+          <tfoot>
+            <tr>
+              <td colSpan={2} className="pt-2 font-semibold">
+                Total
+              </td>
+              <td className="hidden pt-2 text-right tabular-nums text-muted-foreground sm:table-cell">
+                {total.probability === null ? "—" : pct(total.probability)}
+              </td>
+              <td className="pt-2 text-right font-bold tabular-nums">{total.odd.toFixed(2)}</td>
+            </tr>
+          </tfoot>
+        </table>
+      </div>
+      {edge !== null && (
+        <p
+          className={`mt-2 text-xs font-semibold ${value ? "text-primary" : "text-muted-foreground"}`}
+        >
+          {value
+            ? `Valeur +${String(edge)} % : la chance du modèle dépasse la cote.`
+            : `Pas de valeur (${String(edge)} %) : la chance du modèle reste sous la cote.`}
+        </p>
+      )}
+      {total.probability === null && picks.length > 0 && (
+        <p className="mt-2 text-[11px] text-muted-foreground">
+          {String(covered)}/{String(picks.length)} paris couverts par le modèle, donc pas de chance
+          combinée pour ce coupon.
+        </p>
+      )}
       <CouponCodes legs={legs} />
       <CouponImage picks={picks} odd={total.odd} />
     </section>
@@ -213,11 +258,13 @@ function CouponPage(): ReactElement {
   const predictions = useSuspenseQueries({ queries: feed.games.map((g) => predictionQuery(g)) });
   const [auto, setAuto] = useState(true);
   const [selections, setSelections] = useState<Map<number, Selection>>(new Map());
+  const [manualSettings, setManualSettings] = useState("");
 
   const models = new Map<number, Model | null>();
   feed.games.forEach((g, i) => {
     models.set(g.id, predictions[i]?.data.data?.prediction ?? null);
   });
+  const model = predictions.find((p) => p.data.data !== null)?.data.data?.model ?? null;
 
   const [count, setCount] = useState(3);
   const [groups, setGroups] = useState<Set<number>>(new Set());
@@ -229,11 +276,21 @@ function CouponPage(): ReactElement {
   }
   const wanted = Math.min(count, feed.games.length);
   const markets = groups.size === 0 ? null : groups;
+  // Two different settings must not both look "up to date" in manual mode.
+  const settings = `${String(wanted)}|${[...groups].toSorted((a, b) => a - b).join(",")}`;
   // Auto mode follows the feed: the coupon is always the model's current one for these settings.
   const automatic = modelCoupon(feed.games, models, wanted, markets);
-  const current: Array<Selection> = auto ? automatic : [...selections.values()];
+  const current: Array<Selection> = auto
+    ? automatic
+    : [...selections.values()].filter((s) => {
+        // A game that left the feed, or a market the user unticked, cannot stay in a frozen coupon.
+        const game = feed.games.find((g) => g.id === s.gameId);
+        return game !== undefined && (markets === null || markets.has(s.groupId));
+      });
+  const stale = !auto && manualSettings !== settings;
   const generate = (): void => {
     setSelections(new Map(automatic.map((s) => [s.gameId, s])));
+    setManualSettings(settings);
   };
   const setAutoMode = (checked: boolean): void => {
     setAuto(checked);
@@ -271,7 +328,21 @@ function CouponPage(): ReactElement {
   return (
     <main className="mx-auto min-h-screen max-w-3xl px-4 pt-6">
       <section className="rounded-2xl border bg-card p-4">
-        <h2 className="text-sm font-semibold">Coupon automatique</h2>
+        <div className="flex items-baseline justify-between gap-2">
+          <h2 className="text-sm font-semibold">Coupon automatique</h2>
+          {auto && (
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-muted px-2 py-0.5 font-mono text-[10px] uppercase tracking-widest text-hack">
+              <span className="size-1.5 animate-pulse rounded-full bg-hack" />
+              auto
+            </span>
+          )}
+        </div>
+        {model !== null && (
+          <p className="mt-2 text-[11px] text-muted-foreground">
+            {model.league} · {model.matches.toLocaleString("fr-FR")} matchs · précision{" "}
+            {pct(model.backtest.accuracy)}
+          </p>
+        )}
         <label className="mt-3 flex items-center gap-2 text-xs">
           Mode auto
           <Switch checked={auto} onCheckedChange={setAutoMode} />
@@ -280,10 +351,11 @@ function CouponPage(): ReactElement {
           Nombre de matchs
           <select
             value={wanted}
+            disabled={feed.games.length === 0}
             onChange={(e) => {
               setCount(Number(e.target.value));
             }}
-            className="rounded-md border bg-background px-2 py-1"
+            className="rounded-md border bg-background px-2 py-1 transition-colors disabled:opacity-50"
           >
             {feed.games.map((g, i) => (
               <option key={g.id} value={i + 1}>
@@ -302,7 +374,11 @@ function CouponPage(): ReactElement {
               onClick={() => {
                 toggleGroup(id);
               }}
-              className={`rounded-full border px-3 py-1 text-xs ${groups.has(id) ? "bg-primary text-primary-foreground" : ""}`}
+              className={`rounded-full border px-3 py-1 text-xs transition-all duration-150 active:scale-95 ${
+                groups.has(id)
+                  ? "bg-primary text-primary-foreground"
+                  : "hover:border-primary/50 hover:text-foreground"
+              }`}
             >
               {name}
             </button>
@@ -310,25 +386,32 @@ function CouponPage(): ReactElement {
         </div>
       </section>
       {feed.games.length === 0 && (
-        <p className="mt-4 rounded-2xl border bg-card p-6 text-center text-sm">
+        <p className="mt-4 rounded-2xl border bg-card p-6 text-center text-sm motion-safe:animate-in motion-safe:fade-in">
           Aucun match SEGA en cours pour le moment.
         </p>
       )}
       {auto && feed.games.length > 0 && (
-        <p className="mt-4 text-center text-xs text-muted-foreground">
+        <p className="mt-4 text-center text-xs text-muted-foreground motion-safe:animate-in motion-safe:fade-in">
           Le coupon se met à jour seul quand les réglages ou les matchs changent.
         </p>
       )}
       {!auto && feed.games.length > 0 && (
-        <button
-          type="button"
-          onClick={generate}
-          className="mt-4 w-full rounded-2xl bg-primary px-4 py-3 text-sm font-semibold text-primary-foreground"
-        >
-          Générer un coupon de paris
-        </button>
+        <>
+          <button
+            type="button"
+            onClick={generate}
+            className="mt-4 w-full rounded-2xl bg-primary px-4 py-3 text-sm font-semibold text-primary-foreground transition-transform duration-150 active:scale-[0.99]"
+          >
+            Générer un coupon de paris
+          </button>
+          {stale && (
+            <p className="mt-2 text-center text-xs font-medium text-primary motion-safe:animate-in motion-safe:fade-in">
+              Réglages modifiés : générez pour appliquer.
+            </p>
+          )}
+        </>
       )}
-      {picks.length > 0 && <Slip picks={picks} legs={legs} />}
+      <div aria-live="polite">{picks.length > 0 && <Slip picks={picks} legs={legs} />}</div>
       <WinWinLoad />
       <VideoPromo />
       <TelegramBanner compact />

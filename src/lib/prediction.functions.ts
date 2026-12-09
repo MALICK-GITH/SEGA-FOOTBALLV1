@@ -3,17 +3,45 @@ import { z } from "zod";
 
 const API = "https://sega-match-oracle.lovable.app/api/public/predict";
 
+// One (line, over, under) row, used for match totals and team totals alike.
+const totalLine = z.object({ line: z.number(), over: z.number(), under: z.number() });
+
+const handicapLine = z.object({
+  line: z.number(),
+  win: z.number(),
+  push: z.number(),
+  lose: z.number(),
+});
+
 const predictionSchema = z.object({
   model: z.object({
+    league: z.string(),
     matches: z.number(),
-    backtest: z.object({ accuracy: z.number() }).optional(),
+    from: z.string(),
+    to: z.string(),
+    avgGoals: z.number(),
+    backtest: z.object({
+      tested: z.number(),
+      accuracy: z.number(),
+      logloss: z.number(),
+      baseline: z.number(),
+    }),
+    marketCoverage: z.object({
+      scope: z.string(),
+      sportId: z.number(),
+      supported: z.array(z.string()),
+      notSupported: z.array(z.string()),
+      availability: z.string(),
+    }),
   }),
   prediction: z.object({
+    home: z.string(),
+    away: z.string(),
     expectedGoals: z.object({ home: z.number(), away: z.number() }),
     probabilities: z.object({ home: z.number(), draw: z.number(), away: z.number() }),
     pick: z.string(),
     confidence: z.number(),
-    overUnder: z.array(z.object({ line: z.number(), over: z.number(), under: z.number() })),
+    overUnder: z.array(totalLine),
     bothTeamsScore: z.number(),
     topScores: z.array(z.object({ score: z.string(), p: z.number() })),
     h2h: z
@@ -25,10 +53,32 @@ const predictionSchema = z.object({
       })
       .optional(),
     form: z.object({ home: z.string(), away: z.string() }).optional(),
+    // Everything below is on the API but was not read before; all of it is optional so an
+    // older or partial answer still renders the cards that only need the top-level fields.
+    markets: z
+      .object({
+        doubleChance: z.object({
+          homeOrDraw: z.number(),
+          homeOrAway: z.number(),
+          drawOrAway: z.number(),
+        }),
+        teamTotals: z.object({ home: z.array(totalLine), away: z.array(totalLine) }),
+        parity: z.object({ even: z.number(), odd: z.number() }),
+        handicaps: z.object({ home: z.array(handicapLine), away: z.array(handicapLine) }),
+      })
+      .optional(),
+    scoreDistribution: z
+      .array(z.object({ home: z.number(), away: z.number(), p: z.number() }))
+      .optional(),
   }),
+  // The API signs its answer; the field is kept so the schema does not drop it silently.
+  signature: z.string().optional(),
 });
 
 export type Prediction = z.infer<typeof predictionSchema>;
+export type PredictionModel = Prediction["prediction"];
+export type Markets = NonNullable<PredictionModel["markets"]>;
+export type ScoreCell = NonNullable<PredictionModel["scoreDistribution"]>[number];
 
 export interface PredictionResult {
   data: Prediction | null;

@@ -3,6 +3,8 @@ import { firstHalfScores, formFactor } from "../lib/half-time";
 import type { Prediction } from "../lib/prediction.functions";
 
 const base: Prediction["prediction"] = {
+  home: "Guinée",
+  away: "Corée",
   expectedGoals: { home: 0.64, away: 1.5 },
   probabilities: { home: 0.16, draw: 0.26, away: 0.58 },
   pick: "2",

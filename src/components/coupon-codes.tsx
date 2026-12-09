@@ -209,7 +209,7 @@ export function CouponCodes({ legs }: { legs: Array<Leg> }): ReactElement {
             {line.code !== null && (
               <div className="mt-1 flex items-center justify-between gap-2">
                 <p
-                  className="select-all font-mono text-2xl font-bold tracking-widest"
+                  className="select-all font-mono text-2xl font-bold tracking-widest motion-safe:animate-in motion-safe:fade-in motion-safe:zoom-in-95"
                   data-testid={`code-${line.key}`}
                 >
                   {line.code}
