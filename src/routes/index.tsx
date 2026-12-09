@@ -59,8 +59,23 @@ function Logo({ src, alt }: { src: string | null; alt: string }): ReactElement {
     return <div className="size-10 shrink-0 rounded-full bg-muted" aria-hidden />;
   }
   return (
-    <img src={src} alt={alt} width={40} height={40} className="size-10 shrink-0 object-contain" />
+    <img
+      src={src}
+      alt={alt}
+      width={40}
+      height={40}
+      className="size-10 shrink-0 object-contain drop-shadow-sm"
+    />
   );
+}
+
+function startTime(start: number | null): string {
+  if (start === null) {
+    return "à venir";
+  }
+  // The feed sends seconds; a millisecond value would land in the year 50000.
+  const date = new Date(start > 1e12 ? start : start * 1000);
+  return new Intl.DateTimeFormat("fr-FR", { hour: "2-digit", minute: "2-digit" }).format(date);
 }
 
 function Markets({ game }: { game: Game }): ReactElement {
@@ -91,97 +106,211 @@ function Markets({ game }: { game: Game }): ReactElement {
 
 function GameCard({ game }: { game: Game }): ReactElement {
   const [open, setOpen] = useState(false);
+  const live = game.score !== null;
   return (
-    <li className="rounded-xl border bg-card p-4">
-      <button
-        type="button"
-        onClick={() => {
-          setOpen((v) => !v);
-        }}
-        aria-expanded={open}
-        className="block w-full text-left"
-      >
-        <div className="mb-3 flex items-center gap-2 text-xs text-muted-foreground">
-          {game.leagueLogo !== null && (
-            <img
-              src={game.leagueLogo}
-              alt=""
-              width={20}
-              height={20}
-              className="size-5 object-contain"
-            />
-          )}
-          <span className="min-w-0 truncate">{game.league}</span>
-        </div>
-        <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-3">
-          <div className="flex min-w-0 items-center gap-2">
-            <Logo src={game.homeLogo} alt={game.home} />
-            <span className="truncate font-semibold">{game.home}</span>
-          </div>
-          <span className="text-sm font-bold tabular-nums text-muted-foreground">
-            {game.score ?? "vs"}
+    <li
+      className={`relative overflow-hidden rounded-2xl border bg-card transition-colors duration-200 ${
+        live ? "border-primary/40" : "hover:border-primary/30"
+      }`}
+    >
+      {live && <span aria-hidden className="absolute inset-y-0 left-0 w-1 bg-primary" />}
+      <div className="p-4">
+        <div className="flex items-center justify-between gap-2 text-[11px]">
+          <span className="flex min-w-0 items-center gap-1.5 text-muted-foreground">
+            {game.leagueLogo !== null && (
+              <img
+                src={game.leagueLogo}
+                alt=""
+                width={18}
+                height={18}
+                className="size-[18px] shrink-0 object-contain"
+              />
+            )}
+            <span className="truncate">{game.league}</span>
           </span>
-          <div className="flex min-w-0 items-center justify-end gap-2">
-            <span className="truncate text-right font-semibold">{game.away}</span>
-            <Logo src={game.awayLogo} alt={game.away} />
-          </div>
+          <span
+            className={
+              live
+                ? "flex shrink-0 items-center gap-1 font-mono uppercase tracking-wider text-hack"
+                : "shrink-0 font-mono text-muted-foreground"
+            }
+          >
+            {live && <span className="size-1.5 animate-pulse rounded-full bg-hack" />}
+            {live ? game.status || "en direct" : startTime(game.start)}
+          </span>
         </div>
-        {game.status !== "" && <p className="mt-3 text-xs text-primary">{game.status}</p>}
-        {game.odds !== null && (
-          <dl className="mt-3 grid grid-cols-3 gap-2 text-center text-xs">
-            {[
-              { label: "1", value: game.odds.home },
-              { label: "X", value: game.odds.draw },
-              { label: "2", value: game.odds.away },
-            ].map(({ label, value }) => (
-              <div key={label} className="rounded-md bg-muted px-2 py-1.5">
-                <dt className="text-muted-foreground">{label}</dt>
-                <dd className="font-semibold tabular-nums">{value ?? "—"}</dd>
-              </div>
-            ))}
-          </dl>
+        <button
+          type="button"
+          onClick={() => {
+            setOpen((v) => !v);
+          }}
+          aria-expanded={open}
+          className="mt-3 block w-full text-left"
+        >
+          <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2">
+            <div className="flex min-w-0 items-center gap-2">
+              <Logo src={game.homeLogo} alt={game.home} />
+              <span className="truncate text-sm font-semibold">{game.home}</span>
+            </div>
+            <span
+              className={`rounded-xl px-3 py-1.5 font-mono text-base font-bold tabular-nums ${
+                live ? "bg-terminal text-background" : "bg-muted text-muted-foreground"
+              }`}
+            >
+              {game.score ?? "vs"}
+            </span>
+            <div className="flex min-w-0 items-center justify-end gap-2">
+              <span className="truncate text-right text-sm font-semibold">{game.away}</span>
+              <Logo src={game.awayLogo} alt={game.away} />
+            </div>
+          </div>
+          {game.odds !== null && (
+            <dl className="mt-3 grid grid-cols-3 overflow-hidden rounded-lg border text-center text-xs">
+              {[
+                { label: "1", value: game.odds.home },
+                { label: "X", value: game.odds.draw },
+                { label: "2", value: game.odds.away },
+              ].map(({ label, value }) => (
+                <div key={label} className="border-r px-2 py-1.5 last:border-r-0 hover:bg-muted/60">
+                  <dt className="text-muted-foreground">{label}</dt>
+                  <dd className="font-semibold tabular-nums">{value ?? "—"}</dd>
+                </div>
+              ))}
+            </dl>
+          )}
+          <p className="mt-3 text-center text-[11px] font-medium text-primary">
+            {open ? "Masquer les paris ▲" : `${String(game.markets.length)} paris disponibles ▼`}
+          </p>
+        </button>
+        {open && (
+          <div className="motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-top-1 motion-safe:duration-200">
+            <Markets game={game} />
+          </div>
         )}
-        <p className="mt-3 text-center text-xs font-medium text-primary">
-          {open ? "Masquer les paris ▲" : `Voir tous les paris (${String(game.markets.length)}) ▼`}
-        </p>
-      </button>
-      {open && <Markets game={game} />}
-      <Link
-        to="/match/$id"
-        params={{ id: String(game.id) }}
-        className="mt-3 block rounded-md bg-primary px-4 py-2 text-center text-sm font-semibold text-primary-foreground"
-      >
-        Prédiction
-      </Link>
+        <Link
+          to="/match/$id"
+          params={{ id: String(game.id) }}
+          className="mt-3 flex items-center justify-center gap-1.5 rounded-lg border border-primary/30 bg-primary/5 px-4 py-2 text-xs font-semibold text-primary transition-colors hover:bg-primary hover:text-primary-foreground"
+        >
+          Pronostic IA
+          <span aria-hidden>→</span>
+        </Link>
+      </div>
     </li>
   );
 }
 
+type Filter = "all" | "live" | "upcoming";
+
 function Index(): ReactElement {
   const { data } = useSuspenseQuery(feedQuery);
+  const [filter, setFilter] = useState<Filter>("all");
+  const live = data.games.filter((g) => g.score !== null);
+  const upcoming = data.games.filter((g) => g.score === null);
+  const shown = filter === "live" ? live : filter === "upcoming" ? upcoming : data.games;
+  const tabs: Array<{ key: Filter; label: string; count: number }> = [
+    { key: "all", label: "Tous", count: data.games.length },
+    { key: "live", label: "En direct", count: live.length },
+    { key: "upcoming", label: "À venir", count: upcoming.length },
+  ];
 
   return (
-    <main className="mx-auto min-h-screen max-w-3xl px-4 py-8">
-      <h1 className="sr-only">Foot TV</h1>
-      <Link
-        to="/coupon"
-        className="mb-4 block rounded-xl border-2 border-primary bg-card px-4 py-3 text-center text-sm font-semibold text-primary"
-      >
-        🎟️ Créer un coupon combiné
-      </Link>
-      <ChannelPromo />
-      {data.error !== null && <p className="mt-4 text-destructive">{data.error}</p>}
-      {data.games.length === 0 ? (
-        <p className="rounded-xl border p-6 text-center">
-          Aucun match SEGA en cours pour le moment.
+    <main className="mx-auto min-h-screen max-w-5xl px-4 py-6">
+      <section className="relative overflow-hidden rounded-2xl border bg-terminal p-5 text-background">
+        <span
+          aria-hidden
+          className="absolute -right-10 -top-12 size-44 rounded-full bg-primary/30 blur-3xl"
+        />
+        <span
+          aria-hidden
+          className="absolute -bottom-16 -left-10 size-40 rounded-full bg-hack/20 blur-3xl"
+        />
+        <p className="relative font-mono text-[10px] uppercase tracking-[0.28em] text-hack">
+          &gt; sega_live
         </p>
-      ) : (
-        <ul className="grid gap-3">
-          {data.games.map((g) => (
-            <GameCard key={g.id} game={g} />
-          ))}
-        </ul>
-      )}
+        <h1 className="relative mt-1 text-2xl font-extrabold tracking-tight sm:text-3xl">
+          Matchs SEGA en direct
+        </h1>
+        <p className="relative mt-1 text-xs text-background/70">
+          {String(live.length)} en direct · {String(data.games.length)} matchs · rafraîchi toutes
+          les 30 s
+        </p>
+        <Link
+          to="/coupon"
+          className="relative mt-4 inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-xs font-semibold text-primary-foreground transition-transform duration-150 active:scale-[0.98]"
+        >
+          🎟️ Créer un coupon combiné
+          <span aria-hidden>→</span>
+        </Link>
+      </section>
+
+      {data.error !== null && <p className="mt-4 text-sm text-destructive">{data.error}</p>}
+
+      <div className="mt-4 grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_300px]">
+        <section aria-label="Matchs">
+          <div className="flex flex-wrap gap-2 text-xs">
+            {tabs.map((tab) => (
+              <button
+                key={tab.key}
+                type="button"
+                aria-pressed={filter === tab.key}
+                onClick={() => {
+                  setFilter(tab.key);
+                }}
+                className={`rounded-full border px-3 py-1 font-medium transition-all duration-150 active:scale-95 ${
+                  filter === tab.key
+                    ? "bg-terminal text-background"
+                    : "text-muted-foreground hover:border-primary/40 hover:text-foreground"
+                }`}
+              >
+                {tab.label}
+                <span
+                  className={`ml-1.5 font-mono text-[10px] ${
+                    filter === tab.key ? "text-hack" : "text-muted-foreground"
+                  }`}
+                >
+                  {String(tab.count)}
+                </span>
+              </button>
+            ))}
+          </div>
+
+          {shown.length === 0 ? (
+            <p className="mt-4 rounded-2xl border bg-card p-6 text-center text-sm motion-safe:animate-in motion-safe:fade-in">
+              {data.games.length === 0
+                ? "Aucun match SEGA en cours pour le moment."
+                : "Aucun match dans ce filtre."}
+            </p>
+          ) : (
+            <ul className="mt-3 grid gap-3">
+              {shown.map((g) => (
+                <GameCard key={g.id} game={g} />
+              ))}
+            </ul>
+          )}
+        </section>
+
+        <aside className="grid content-start gap-3">
+          <ChannelPromo />
+          <div className="rounded-2xl border bg-card p-4">
+            <p className="font-mono text-[10px] uppercase tracking-widest text-hack">&gt; outils</p>
+            <div className="mt-2 grid gap-2 text-xs">
+              <Link
+                to="/coupon"
+                className="rounded-md border border-input px-3 py-2 font-medium transition-colors hover:border-primary/40 hover:text-primary"
+              >
+                🎟️ Coupon automatique
+              </Link>
+              <Link
+                to="/coupon"
+                className="rounded-md border border-input px-3 py-2 font-medium transition-colors hover:border-primary/40 hover:text-primary"
+              >
+                🔎 Charger un coupon WinWin
+              </Link>
+            </div>
+          </div>
+        </aside>
+      </div>
     </main>
   );
 }

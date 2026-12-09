@@ -131,7 +131,7 @@ function RootComponent() {
     <QueryClientProvider client={queryClient}>
       {/* Required: nested routes render here. Removing <Outlet /> breaks all child routes. */}
       <header className="sticky top-0 z-20 border-b bg-background/70 backdrop-blur-xl">
-        <div className="mx-auto flex max-w-3xl items-center justify-between px-4 py-3">
+        <div className="mx-auto flex max-w-5xl items-center justify-between px-4 py-3">
           <Link to="/" className="flex items-center gap-2 font-extrabold tracking-tight">
             <span className="size-2 animate-pulse rounded-full bg-hack" aria-hidden />
             Foot<span className="text-primary">TV</span>
@@ -156,7 +156,7 @@ function RootComponent() {
         </div>
       </header>
       <Outlet />
-      <footer className="mx-auto max-w-3xl px-4 pb-10 pt-6 text-center">
+      <footer className="mx-auto max-w-5xl px-4 pb-10 pt-6 text-center">
         <blockquote className="rounded-2xl border bg-card px-5 py-4">
           <p className="font-mono text-xs text-hack">&gt; citation.exe</p>
           <p className="mt-1 text-sm italic text-foreground">
