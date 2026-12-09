@@ -15,7 +15,14 @@ function empty(): CodeResults {
 describe("codeRows", () => {
   it("maps the four bookmaker answers into one row each", () => {
     const rows = codeRows({
-      onex: { success: true, code: "AAA11", host: "1x-bet.com", attempts: 1, error: null },
+      onex: {
+        success: true,
+        code: "AAA11",
+        host: "1x-bet.com",
+        attempts: 1,
+        verified: true,
+        error: null,
+      },
       coldbet: {
         success: true,
         code: "BBB22",
@@ -25,7 +32,13 @@ describe("codeRows", () => {
         warnings: [],
         error: null,
       },
-      winwin: { success: true, code: "CCC33", host: "winwin.com", error: null },
+      winwin: {
+        success: true,
+        code: "CCC33",
+        host: "winwin.com",
+        verified: null,
+        error: null,
+      },
       paripesa: {
         success: true,
         code: "DDD44",
@@ -38,9 +51,9 @@ describe("codeRows", () => {
     });
     expect(rows.map((r) => r.label)).toEqual(["1xBet", "Coldbet", "WinWin", "Paripesa"]);
     expect(rows.map((r) => r.code)).toEqual(["AAA11", "BBB22", "CCC33", "DDD44"]);
-    expect(rows.map((r) => r.verified)).toEqual([null, true, null, true]);
+    expect(rows.map((r) => r.verified)).toEqual([true, true, null, true]);
     expect(rows[3]?.detail).toContain("3/3");
-    expect(codesSummary(rows)).toBe("4/4 codes prêts · 2/2 vérifiés");
+    expect(codesSummary(rows)).toBe("4/4 codes prêts · 3/3 vérifiés");
   });
 
   it("keeps the bookmaker error and warnings on their own row", () => {
@@ -55,7 +68,13 @@ describe("codeRows", () => {
         warnings: ["Pari 2 : cote non actualisée."],
         error: "Cote refusée.",
       },
-      winwin: { success: false, code: null, host: null, error: "Hôte injoignable." },
+      winwin: {
+        success: false,
+        code: null,
+        host: null,
+        verified: null,
+        error: "Hôte injoignable.",
+      },
     });
     expect(rows[1]?.error).toBe("Cote refusée.");
     expect(rows[1]?.warnings).toEqual(["Pari 2 : cote non actualisée."]);
@@ -86,7 +105,14 @@ describe("codeRows", () => {
     const rows = codeRows(
       {
         ...empty(),
-        onex: { success: false, code: null, host: null, attempts: 3, error: "Refusé." },
+        onex: {
+          success: false,
+          code: null,
+          host: null,
+          attempts: 3,
+          verified: null,
+          error: "Refusé.",
+        },
       },
       { onex: "Impossible de joindre 1xBet. Réessayez.", coldbet: "Réessayez." },
     );

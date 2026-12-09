@@ -186,4 +186,21 @@ describe("bestSelection", () => {
     ]);
     expect(modelCoupon([other, game], models, 5, null)).toHaveLength(2);
   });
+  it("keeps a match the model cannot price, with its shortest open odd", () => {
+    expect(modelCoupon([game], new Map(), 1, null)).toEqual([
+      { gameId: 7, groupId: 19, outcomeKey: "181-" },
+    ]);
+  });
+  it("still fills the count when one prediction failed", () => {
+    const other: Game = {
+      ...game,
+      id: 8,
+      markets: [{ groupId: 1, name: "1X2", outcomes: [outcome(2, "3")] }],
+    };
+    const models = new Map<number, Prediction["prediction"] | null>([
+      [7, model],
+      [8, null],
+    ]);
+    expect(modelCoupon([game, other], models, 2, null)).toHaveLength(2);
+  });
 });

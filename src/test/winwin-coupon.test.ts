@@ -67,6 +67,10 @@ function event() {
     GroupName: "1x2",
     Coef: 1.504,
     Start: 1_796_587_200,
+    Type: 1,
+    Param: 0,
+    Expired: 0,
+    Block: false,
   };
 }
 
@@ -110,13 +114,50 @@ describe("WinWin coupon", () => {
     expect(validateLegs([win, over])).toBeNull();
   });
 
-  it("returns the code and the host", async () => {
+  it("returns the code and verifies it on the same host", async () => {
     const { http, calls } = fakeHttp({
       save: () => json({ Value: "626ZF", Id: 0, Success: true, Error: "", ErrorCode: 0 }),
+      get: () =>
+        json({
+          Value: { Summ: 500, Events: [{ ...event(), GameId: 10 }] },
+          Success: true,
+          ErrorCode: 0,
+        }),
     });
     const res = await saveCoupon([win], http);
-    expect(res).toEqual({ success: true, code: "626ZF", host: "winwin-27480.pro", error: null });
+    expect(res).toEqual({
+      success: true,
+      code: "626ZF",
+      host: "winwin-27480.pro",
+      verified: true,
+      error: null,
+    });
     expect(sentSchema.parse(calls[0]?.body)).toMatchObject({ partner: 304, Summ: 500 });
+    expect(calls[1]?.url).toContain("/GetCoupon");
+  });
+
+  it("marks a code whose bets do not come back as not verified", async () => {
+    const { http } = fakeHttp({
+      save: () => json({ Value: "626ZF", Success: true }),
+      get: () =>
+        json({
+          Value: { Summ: 500, Events: [{ ...event(), GameId: 999 }] },
+          Success: true,
+        }),
+    });
+    const res = await saveCoupon([win], http);
+    expect(res.success).toBe(true);
+    expect(res.verified).toBe(false);
+  });
+
+  it("leaves the code unverified when GetCoupon cannot be read", async () => {
+    const { http } = fakeHttp({
+      save: () => json({ Value: "626ZF", Success: true }),
+      get: () => json({}, 503),
+    });
+    const res = await saveCoupon([win], http);
+    expect(res.success).toBe(true);
+    expect(res.verified).toBeNull();
   });
 
   it("returns the bookmaker message when it refuses", async () => {
@@ -139,7 +180,8 @@ describe("WinWin coupon", () => {
     };
     const res = await saveCoupon([win], http, ["https://down.test", "https://up.test"]);
     expect(res).toMatchObject({ success: true, code: "AB12C", host: "up.test" });
-    expect(calls.map((c) => c.url.startsWith("https://down.test"))).toEqual([true, false]);
+    const saves = calls.filter((call) => call.url.endsWith("/SaveCoupon"));
+    expect(saves.map((call) => call.url.startsWith("https://down.test"))).toEqual([true, false]);
   });
 
   it("does not retry a refusal on another mirror", async () => {

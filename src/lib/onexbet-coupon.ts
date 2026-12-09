@@ -5,6 +5,7 @@ import { z } from "zod";
 
 export const ONEXBET_HOSTS = ["https://1x-bet.com", "https://1xbet.mobi"];
 const SAVE_PATH = "/service-api/LiveBet/Open/SaveCoupon";
+const GET_PATH = "/service-api/LiveBet/Open/GetCoupon";
 const PARTNER = 1;
 const TIMEOUT_MS = 7000;
 export const MAX_ATTEMPTS = 3;
@@ -56,6 +57,8 @@ export interface OneXResult {
   code: string | null;
   host: string | null;
   attempts: number;
+  // true when GetCoupon returned the same bets, false when it did not, null when it could not be read.
+  verified: boolean | null;
   error: string | null;
 }
 
@@ -133,8 +136,113 @@ const replySchema = z.object({
   Error: z.string().nullish(),
 });
 
+const couponEventSchema = z.object({
+  GameId: z.number(),
+  Type: z.number(),
+  Param: z.number().nullish(),
+  Expired: z.number().nullish(),
+  Block: z.boolean().nullish(),
+});
+
+const couponSchema = z.object({
+  Success: z.boolean().optional(),
+  Value: z
+    .object({
+      Events: z.array(couponEventSchema).nullish(),
+    })
+    .nullish(),
+  Error: z.string().nullish(),
+});
+
+export interface OneXVerifyBody {
+  Guid: string;
+  Lng: "fr";
+  partner: number;
+}
+
+export function getCouponBody(code: string): OneXVerifyBody {
+  return { Guid: code, Lng: "fr", partner: PARTNER };
+}
+
+function sameBet(event: z.infer<typeof couponEventSchema>, leg: OneXLeg): boolean {
+  const param = NO_LINE_TYPES.has(leg.type) ? 0 : leg.param;
+  return event.Type === leg.type && Math.abs((event.Param ?? 0) - param) < 0.001;
+}
+
+// Reads the code back and compares every event with the legs that were sent. null means the
+// bookmaker did not answer, so the code is neither confirmed nor denied.
+async function verifyOn(
+  http: Http,
+  host: string,
+  code: string,
+  legs: Array<OneXLeg>,
+): Promise<boolean | null> {
+  let json: unknown;
+  try {
+    const res = await http(`${host}${GET_PATH}`, {
+      method: "POST",
+      headers: HEADERS,
+      body: JSON.stringify(getCouponBody(code)),
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+    });
+    if (res.status !== 200) {
+      return null;
+    }
+    json = await res.json();
+  } catch {
+    return null;
+  }
+  const parsed = couponSchema.safeParse(json);
+  if (!parsed.success) {
+    return null;
+  }
+  if (parsed.data.Success === false) {
+    return false;
+  }
+  const events = parsed.data.Value?.Events;
+  if (events === undefined || events.length === 0 || events.length !== legs.length) {
+    return false;
+  }
+  const byGame = new Map(events.map((event) => [event.GameId, event]));
+  for (const leg of legs) {
+    const event = byGame.get(leg.gameId);
+    if (event === undefined || !sameBet(event, leg)) {
+      return false;
+    }
+    if (event.Expired === 1 || event.Block === true) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function verify(
+  http: Http,
+  origin: string,
+  code: string,
+  legs: Array<OneXLeg>,
+): Promise<boolean | null> {
+  const ordered = [origin, ...ONEXBET_HOSTS.filter((host) => host !== origin)];
+  return verifyFrom(http, ordered, code, legs, 0);
+}
+
+async function verifyFrom(
+  http: Http,
+  hosts: ReadonlyArray<string>,
+  code: string,
+  legs: Array<OneXLeg>,
+  index: number,
+): Promise<boolean | null> {
+  const host = hosts[index];
+  if (host === undefined) {
+    return null;
+  }
+  const result = await verifyOn(http, host, code, legs);
+  return result ?? verifyFrom(http, hosts, code, legs, index + 1);
+}
+
 type Sent =
-  | { kind: "code"; code: string; host: string }
+  | { kind: "code"; code: string; host: string; origin: string }
   | { kind: "refused"; error: string }
   | { kind: "network"; error: string };
 
@@ -160,7 +268,12 @@ async function sendTo(http: Http, host: string, body: OneXBody): Promise<Sent | 
   }
   const code = z.string().min(1).safeParse(reply.data.Value);
   if (reply.data.Success && code.success) {
-    return { kind: "code", code: code.data, host: host.replace("https://", "") };
+    return {
+      kind: "code",
+      code: code.data,
+      host: host.replace("https://", ""),
+      origin: host,
+    };
   }
   const message = reply.data.Error ?? "";
   return { kind: "refused", error: message === "" ? "1xBet a refusé le coupon." : message };
@@ -185,10 +298,25 @@ async function attemptFrom(
   const fresh: ReadonlyMap<string, number> = attempt > 1 ? await refresh() : new Map();
   const sent = await send(http, buildBody(legs, fresh));
   if (sent.kind === "code") {
-    return { success: true, code: sent.code, host: sent.host, attempts: attempt, error: null };
+    const verified = await verify(http, sent.origin, sent.code, legs);
+    return {
+      success: true,
+      code: sent.code,
+      host: sent.host,
+      attempts: attempt,
+      verified,
+      error: null,
+    };
   }
   if (attempt >= MAX_ATTEMPTS) {
-    return { success: false, code: null, host: null, attempts: attempt, error: sent.error };
+    return {
+      success: false,
+      code: null,
+      host: null,
+      attempts: attempt,
+      verified: null,
+      error: sent.error,
+    };
   }
   return attemptFrom(legs, http, refresh, attempt + 1);
 }
@@ -201,7 +329,14 @@ export function save1xBetCoupon(
 ): Promise<OneXResult> {
   const invalid = validateLegs(legs);
   if (invalid !== null) {
-    return Promise.resolve({ success: false, code: null, host: null, attempts: 0, error: invalid });
+    return Promise.resolve({
+      success: false,
+      code: null,
+      host: null,
+      attempts: 0,
+      verified: null,
+      error: invalid,
+    });
   }
   return attemptFrom(legs, http, refresh, 1);
 }

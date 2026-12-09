@@ -33,14 +33,21 @@ function row(key: BookmakerKey, label: string): CodeRow {
 
 const UNVERIFIED = "Non vérifié : ne pas l'utiliser tel quel";
 const NO_CHECK = "Code créé · vérification non disponible";
+const MISMATCH = "Code créé mais introuvable à la relecture";
 
 export function codeRows(results: CodeResults, errors: CodeErrors = {}): Array<CodeRow> {
   const onex = row("onex", "1xBet");
   if (results.onex !== null) {
     onex.code = results.onex.code;
     onex.error = results.onex.error;
+    onex.verified = results.onex.verified;
     if (results.onex.code !== null) {
-      onex.detail = NO_CHECK;
+      onex.detail =
+        results.onex.verified === true
+          ? "✓ Vérifié chez 1xBet"
+          : results.onex.verified === false
+            ? MISMATCH
+            : NO_CHECK;
     }
   }
 
@@ -59,8 +66,14 @@ export function codeRows(results: CodeResults, errors: CodeErrors = {}): Array<C
   if (results.winwin !== null) {
     winwin.code = results.winwin.code;
     winwin.error = results.winwin.error;
+    winwin.verified = results.winwin.verified;
     if (results.winwin.code !== null) {
-      winwin.detail = NO_CHECK;
+      winwin.detail =
+        results.winwin.verified === true
+          ? "✓ Vérifié chez WinWin"
+          : results.winwin.verified === false
+            ? MISMATCH
+            : NO_CHECK;
     }
   }
 

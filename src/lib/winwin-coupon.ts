@@ -66,6 +66,8 @@ export interface SaveResult {
   success: boolean;
   code: string | null;
   host: string | null;
+  // true when GetCoupon returned the same bets, false when it did not, null when it could not be read.
+  verified: boolean | null;
   error: string | null;
 }
 
@@ -220,6 +222,11 @@ const loadedSchema = z.object({
   GroupName: z.string().nullish(),
   Coef: z.number(),
   Start: z.number().nullish(),
+  // Read back from GetCoupon so a saved code can be checked against the legs that were sent.
+  Type: z.number().nullish(),
+  Param: z.number().nullish(),
+  Expired: z.number().nullish(),
+  Block: z.boolean().nullish(),
 });
 
 const couponSchema = z.object({
@@ -251,13 +258,14 @@ async function saveOn(http: Http, host: string, body: WinWinBody): Promise<SaveR
       success: false,
       code: null,
       host: short,
+      verified: null,
       error:
         message === null || message === undefined || message === ""
           ? "WinWin a refusé le coupon."
           : message,
     };
   }
-  return { success: true, code: code.data, host: short, error: null };
+  return { success: true, code: code.data, host: short, verified: null, error: null };
 }
 
 // Tries each host in order (sequential on purpose, hence the recursion); moves on only when a
@@ -274,6 +282,7 @@ async function saveFrom(
       success: false,
       code: null,
       host: null,
+      verified: null,
       error: "WinWin est injoignable pour le moment. Réessayez.",
     };
   }
@@ -285,16 +294,21 @@ async function saveFrom(
 }
 
 // The mirror domain changes often: WINWIN_HOSTS carries the current one and the caller may pass another.
-export function saveCoupon(
+export async function saveCoupon(
   legs: ReadonlyArray<WinWinLeg>,
   http: Http,
   hosts: ReadonlyArray<string> = WINWIN_HOSTS,
 ): Promise<SaveResult> {
   const invalid = validateLegs(legs);
   if (invalid !== null) {
-    return Promise.resolve({ success: false, code: null, host: null, error: invalid });
+    return { success: false, code: null, host: null, verified: null, error: invalid };
   }
-  return saveFrom(hosts, http, buildBody(legs), 0);
+  const saved = await saveFrom(hosts, http, buildBody(legs), 0);
+  if (!saved.success || saved.code === null) {
+    return saved;
+  }
+  const verified = await verify(http, saved.code, legs, hosts, saved.host);
+  return { ...saved, verified };
 }
 
 function toLoadedEvent(event: z.infer<typeof loadedSchema>): LoadedEvent {
@@ -312,6 +326,74 @@ function toLoadedEvent(event: z.infer<typeof loadedSchema>): LoadedEvent {
 
 function loadError(code: string, message: string): LoadResult {
   return { success: false, code, summ: null, events: [], error: message };
+}
+
+function sameBet(event: z.infer<typeof loadedSchema>, leg: WinWinLeg): boolean {
+  const param = NO_LINE_TYPES.has(leg.type) ? 0 : leg.param;
+  return event.Type === leg.type && Math.abs((event.Param ?? 0) - param) < 0.001;
+}
+
+// Reads the code back and compares every event with the legs that were sent. null means the
+// bookmaker did not answer, so the code is neither confirmed nor denied.
+async function verifyOn(
+  http: Http,
+  host: string,
+  code: string,
+  legs: ReadonlyArray<WinWinLeg>,
+): Promise<boolean | null> {
+  const posted = await post(http, host, GET_PATH, getCouponBody(code));
+  if (posted.kind === "unreachable") {
+    return null;
+  }
+  const parsed = couponSchema.safeParse(posted.json);
+  if (!parsed.success) {
+    return null;
+  }
+  if (parsed.data.Success === false) {
+    return false;
+  }
+  const events = parsed.data.Value?.Events;
+  if (events === undefined || events.length === 0 || events.length !== legs.length) {
+    return false;
+  }
+  const byGame = new Map(events.map((event) => [event.GameId, event]));
+  for (const leg of legs) {
+    const event = byGame.get(leg.gameId);
+    if (event === undefined || !sameBet(event, leg)) {
+      return false;
+    }
+    if (event.Expired === 1 || event.Block === true) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function verify(
+  http: Http,
+  code: string,
+  legs: ReadonlyArray<WinWinLeg>,
+  hosts: ReadonlyArray<string>,
+  savedHost: string | null,
+): Promise<boolean | null> {
+  const preferred = savedHost === null ? [] : [`https://${savedHost}`];
+  const ordered = [...preferred, ...hosts.filter((host) => !preferred.includes(host))];
+  return verifyFrom(http, ordered, code, legs, 0);
+}
+
+async function verifyFrom(
+  http: Http,
+  hosts: ReadonlyArray<string>,
+  code: string,
+  legs: ReadonlyArray<WinWinLeg>,
+  index: number,
+): Promise<boolean | null> {
+  const host = hosts[index];
+  if (host === undefined) {
+    return null;
+  }
+  const result = await verifyOn(http, host, code, legs);
+  return result ?? verifyFrom(http, hosts, code, legs, index + 1);
 }
 
 async function loadFrom(

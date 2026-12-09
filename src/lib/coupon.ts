@@ -224,6 +224,27 @@ function bestWithChance(
   return best;
 }
 
+// When the model has no answer for a match, keep it in the coupon with the shortest open odd:
+// the slip must still list the requested matches, and its chance is simply shown as unknown.
+function fallbackSelection(game: Game, groups: ReadonlySet<number> | null): Selection | null {
+  let best: { s: Selection; odd: number } | null = null;
+  for (const market of game.markets) {
+    if (groups !== null && !groups.has(market.groupId)) {
+      continue;
+    }
+    for (const outcome of market.outcomes) {
+      const odd = Number(outcome.odd);
+      if (outcome.blocked || !Number.isFinite(odd) || odd < MIN_ODD) {
+        continue;
+      }
+      if (best === null || odd < best.odd) {
+        best = { s: { gameId: game.id, groupId: market.groupId, outcomeKey: outcome.key }, odd };
+      }
+    }
+  }
+  return best?.s ?? null;
+}
+
 // The model's coupon: the best pick of each match (only in the chosen markets), keeping the `count` most likely matches.
 export function modelCoupon(
   games: Array<Game>,
@@ -232,13 +253,20 @@ export function modelCoupon(
   groups: ReadonlySet<number> | null,
 ): Array<Selection> {
   const found: Array<{ s: Selection; p: number }> = [];
+  const fallback: Array<Selection> = [];
   for (const g of games) {
     const model = models.get(g.id) ?? null;
     const best = model === null ? null : bestWithChance(g, model, groups);
     if (best !== null) {
       found.push(best);
+      continue;
+    }
+    const plain = fallbackSelection(g, groups);
+    if (plain !== null) {
+      fallback.push(plain);
     }
   }
   found.sort((a, b) => b.p - a.p);
-  return found.slice(0, Math.max(0, count)).map((f) => f.s);
+  const chosen = found.slice(0, Math.max(0, count)).map((f) => f.s);
+  return [...chosen, ...fallback.slice(0, Math.max(0, count - chosen.length))];
 }

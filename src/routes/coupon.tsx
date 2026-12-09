@@ -195,42 +195,43 @@ function Slip({ picks, legs }: { picks: Array<Pick>; legs: Array<Leg> }): ReactE
         key={legsKey(legs)}
         className="motion-safe:animate-in motion-safe:fade-in motion-safe:duration-300"
       >
-        <table className="mt-3 w-full text-left text-xs">
-          <thead className="text-muted-foreground">
-            <tr className="border-b">
-              <th className="py-2 font-medium">Match</th>
-              <th className="py-2 font-medium">Pari</th>
-              <th className="hidden py-2 text-right font-medium sm:table-cell">Chance</th>
-              <th className="py-2 text-right font-medium">Cote</th>
-            </tr>
-          </thead>
-          <tbody>
-            {picks.map((p) => (
-              <tr key={p.selection.gameId} className="border-b align-top">
-                <td className="py-2 pr-2 font-medium">{p.match}</td>
-                <td className="py-2 pr-2">
-                  <span className="block text-muted-foreground">{p.market}</span>
-                  {p.label}
-                </td>
-                <td className="hidden py-2 text-right tabular-nums text-muted-foreground sm:table-cell">
-                  {p.probability === null ? "—" : pct(p.probability)}
-                </td>
-                <td className="py-2 text-right font-semibold tabular-nums">{p.odd}</td>
-              </tr>
-            ))}
-          </tbody>
-          <tfoot>
-            <tr>
-              <td colSpan={2} className="pt-2 font-semibold">
-                Total
-              </td>
-              <td className="hidden pt-2 text-right tabular-nums text-muted-foreground sm:table-cell">
-                {total.probability === null ? "—" : pct(total.probability)}
-              </td>
-              <td className="pt-2 text-right font-bold tabular-nums">{total.odd.toFixed(2)}</td>
-            </tr>
-          </tfoot>
-        </table>
+        <ol className="mt-3 grid gap-2">
+          {picks.map((p) => {
+            const pickValue = isValue(p.odd, p.probability);
+            return (
+              <li key={p.selection.gameId} className="rounded-xl border bg-background/60 p-3">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="text-sm font-semibold leading-snug">{p.match}</p>
+                    <p className="mt-0.5 text-[11px] text-muted-foreground">
+                      {p.market} · {p.label}
+                    </p>
+                  </div>
+                  <div className="shrink-0 text-right">
+                    <p className="font-mono text-base font-bold tabular-nums">{p.odd}</p>
+                    <p className="text-[10px] text-muted-foreground">
+                      {p.probability === null ? "chance ?" : pct(p.probability)}
+                    </p>
+                  </div>
+                </div>
+                {pickValue && <p className="mt-1 text-[10px] font-semibold text-primary">Valeur</p>}
+              </li>
+            );
+          })}
+        </ol>
+        <div className="mt-2 flex items-center justify-between gap-3 rounded-xl bg-muted px-3 py-2">
+          <span className="text-xs font-semibold">
+            Total · {String(picks.length)} match{picks.length > 1 ? "s" : ""}
+          </span>
+          <span className="text-right">
+            <span className="block font-mono text-base font-bold tabular-nums">
+              {total.odd.toFixed(2)}
+            </span>
+            <span className="block text-[10px] text-muted-foreground">
+              {total.probability === null ? "chance indisponible" : pct(total.probability)}
+            </span>
+          </span>
+        </div>
       </div>
       {edge !== null && (
         <p
@@ -412,6 +413,18 @@ function CouponPage(): ReactElement {
         </>
       )}
       <div aria-live="polite">{picks.length > 0 && <Slip picks={picks} legs={legs} />}</div>
+      {picks.length > 0 && picks.length < wanted && (
+        <p className="mt-2 text-center text-xs text-muted-foreground">
+          {String(picks.length)} match{picks.length > 1 ? "s" : ""} affiché
+          {picks.length > 1 ? "s" : ""} sur {String(wanted)} : les autres n&apos;ont aucun pari
+          ouvert.
+        </p>
+      )}
+      {current.length > 0 && picks.length === 0 && (
+        <p className="mt-2 text-center text-xs text-destructive">
+          Ces paris ne sont plus disponibles : générez un nouveau coupon.
+        </p>
+      )}
       <WinWinLoad />
       <VideoPromo />
       <TelegramBanner compact />

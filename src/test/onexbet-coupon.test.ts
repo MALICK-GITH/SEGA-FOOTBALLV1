@@ -9,22 +9,33 @@ const over: OneXLeg = { gameId: 11, type: 9, param: 2.5, odd: 1.8, live: true, v
 
 const bodySchema = z.object({ Type: z.number(), Events: z.array(z.object({ Coef: z.number() })) });
 
+interface Routes {
+  save?: Array<() => Response>;
+  get?: () => Response;
+}
+
 interface Fake {
   http: Http;
   urls: Array<string>;
   bodies: Array<z.infer<typeof bodySchema>>;
 }
 
-function fake(replies: Array<() => Response>): Fake {
+function fake(routes: Routes): Fake {
   const urls: Array<string> = [];
   const bodies: Array<z.infer<typeof bodySchema>> = [];
-  let i = 0;
+  let saves = 0;
   const http: Http = (url, init) => {
     urls.push(url);
-    bodies.push(bodySchema.parse(JSON.parse(z.string().parse(init.body))));
-    const next = replies[i] ?? replies.at(-1);
-    i++;
-    return next === undefined ? Promise.reject(new Error("none")) : Promise.resolve(next());
+    if (url.endsWith("/SaveCoupon")) {
+      bodies.push(bodySchema.parse(JSON.parse(z.string().parse(init.body))));
+      const next = routes.save?.[saves] ?? routes.save?.at(-1);
+      saves += 1;
+      return next === undefined ? Promise.reject(new Error("none")) : Promise.resolve(next());
+    }
+    const answer = routes.get;
+    return answer === undefined
+      ? Promise.resolve(new Response("", { status: 503 }))
+      : Promise.resolve(answer());
   };
   return { http, urls, bodies };
 }
@@ -35,6 +46,18 @@ const refused = (): Response =>
 const noRefresh = (): Promise<Map<string, number>> => Promise.resolve(new Map<string, number>());
 const fresh = (): Promise<Map<string, number>> =>
   Promise.resolve(new Map<string, number>([["10:1:0.000", 2.4]]));
+
+function coupon(events: Array<{ GameId: number; Type: number; Param?: number }>): () => Response {
+  return () =>
+    new Response(
+      JSON.stringify({
+        Success: true,
+        Value: {
+          Events: events.map((event) => ({ Param: 0, Expired: 0, Block: false, ...event })),
+        },
+      }),
+    );
+}
 
 describe("1xBet coupon", () => {
   it("one match is a single bet (Type 1), several a combo (Type 2)", () => {
@@ -69,23 +92,48 @@ describe("1xBet coupon", () => {
     expect(buildBody([over], new Map()).Events[0]?.Param).toBe(2.5);
   });
 
-  it("returns the official code", async () => {
-    const f = fake([ok]);
+  it("returns the official code and verifies it against the legs", async () => {
+    const f = fake({ save: [ok], get: coupon([{ GameId: 10, Type: 1 }]) });
     const r = await save1xBetCoupon([win], f.http, noRefresh);
-    expect(r).toMatchObject({ success: true, code: "F2PXX", host: "1x-bet.com", attempts: 1 });
+    expect(r).toMatchObject({
+      success: true,
+      code: "F2PXX",
+      host: "1x-bet.com",
+      attempts: 1,
+      verified: true,
+    });
+    expect(f.urls[1]).toContain("/GetCoupon");
+  });
+
+  it("marks a code whose bets do not come back as not verified", async () => {
+    const f = fake({ save: [ok], get: coupon([{ GameId: 99, Type: 1 }]) });
+    const r = await save1xBetCoupon([win], f.http, noRefresh);
+    expect(r.success).toBe(true);
+    expect(r.verified).toBe(false);
+  });
+
+  it("leaves the code unverified when GetCoupon cannot be read", async () => {
+    const f = fake({ save: [ok], get: () => new Response("", { status: 503 }) });
+    const r = await save1xBetCoupon([win], f.http, noRefresh);
+    expect(r.success).toBe(true);
+    expect(r.verified).toBeNull();
   });
 
   it("falls back to 1xbet.mobi when 1x-bet.com fails", async () => {
-    const f = fake([() => new Response("", { status: 503 }), ok]);
+    const f = fake({
+      save: [() => new Response("", { status: 503 }), ok],
+      get: coupon([{ GameId: 10, Type: 1 }]),
+    });
     const r = await save1xBetCoupon([win], f.http, noRefresh);
     expect(r.host).toBe("1xbet.mobi");
     expect(f.urls[1]).toContain("1xbet.mobi");
   });
 
   it("retries with refreshed odds, at most 3 times", async () => {
-    const f = fake([refused]);
+    const f = fake({ save: [refused] });
     const r = await save1xBetCoupon([win], f.http, fresh);
     expect(r.success).toBe(false);
+    expect(r.verified).toBeNull();
     expect(r.error).toBe("Cote changée");
     expect(f.bodies).toHaveLength(MAX_ATTEMPTS);
     expect(f.bodies[1]?.Events[0]?.Coef).toBe(2.4);
