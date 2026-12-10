@@ -1,4 +1,4 @@
-import { useMutation, useSuspenseQueries, useSuspenseQuery } from "@tanstack/react-query";
+import { useMutation, useQueries, useSuspenseQuery } from "@tanstack/react-query";
 import { createFileRoute, useRouter } from "@tanstack/react-router";
 import type { ErrorComponentProps } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
@@ -10,7 +10,16 @@ import { TelegramBanner } from "../components/telegram-banner";
 import { VideoPromo } from "../components/video-promo";
 import type { Leg } from "../lib/coldbet-coupon";
 import { loadWinWinCoupon } from "../lib/winwin.functions";
-import { coldbetLeg, combine, isValue, modelCoupon, toPick } from "../lib/coupon";
+import {
+  coldbetLeg,
+  combine,
+  extendCoupon,
+  isValue,
+  modelCoupon,
+  pruneSelections,
+  settingsKey,
+  toPick,
+} from "../lib/coupon";
 import type { Pick, Selection } from "../lib/coupon";
 import { legsKey } from "../lib/coupon-codes";
 import { IMAGE_FILE, couponPng, downloadBlob } from "../lib/coupon-image";
@@ -173,7 +182,15 @@ function CouponImage({ picks, odd }: { picks: Array<Pick>; odd: number }): React
   );
 }
 
-function Slip({ picks, legs }: { picks: Array<Pick>; legs: Array<Leg> }): ReactElement {
+function Slip({
+  picks,
+  legs,
+  onRemove,
+}: {
+  picks: Array<Pick>;
+  legs: Array<Leg>;
+  onRemove: ((gameId: number) => void) | null;
+}): ReactElement {
   const total = combine(picks);
   const covered = picks.filter((p) => p.probability !== null).length;
   const edge =
@@ -207,11 +224,25 @@ function Slip({ picks, legs }: { picks: Array<Pick>; legs: Array<Leg> }): ReactE
                       {p.market} · {p.label}
                     </p>
                   </div>
-                  <div className="shrink-0 text-right">
-                    <p className="font-mono text-base font-bold tabular-nums">{p.odd}</p>
-                    <p className="text-[10px] text-muted-foreground">
-                      {p.probability === null ? "chance ?" : pct(p.probability)}
-                    </p>
+                  <div className="flex shrink-0 items-start gap-2">
+                    <div className="text-right">
+                      <p className="font-mono text-base font-bold tabular-nums">{p.odd}</p>
+                      <p className="text-[10px] text-muted-foreground">
+                        {p.probability === null ? "chance ?" : pct(p.probability)}
+                      </p>
+                    </div>
+                    {onRemove !== null && (
+                      <button
+                        type="button"
+                        aria-label={`Retirer ${p.match}`}
+                        onClick={() => {
+                          onRemove(p.selection.gameId);
+                        }}
+                        className="rounded-md border border-input px-1.5 text-xs leading-5 text-muted-foreground transition-colors hover:border-destructive/60 hover:text-destructive"
+                      >
+                        ×
+                      </button>
+                    )}
                   </div>
                 </div>
                 {pickValue && <p className="mt-1 text-[10px] font-semibold text-primary">Valeur</p>}
@@ -256,16 +287,22 @@ function Slip({ picks, legs }: { picks: Array<Pick>; legs: Array<Leg> }): ReactE
 
 function CouponPage(): ReactElement {
   const { data: feed } = useSuspenseQuery(feedQuery);
-  const predictions = useSuspenseQueries({ queries: feed.games.map((g) => predictionQuery(g)) });
+  // Predictions load per game without suspending: a new match or a new score must not blank the
+  // coupon, and a match the model cannot price still gets its fallback leg.
+  const predictions = useQueries({ queries: feed.games.map((g) => predictionQuery(g)) });
   const [auto, setAuto] = useState(true);
-  const [selections, setSelections] = useState<Map<number, Selection>>(new Map());
-  const [manualSettings, setManualSettings] = useState("");
+  // Manual mode holds its own coupon: the selections the user froze, plus the settings they were
+  // built with, so a settings change is visible without touching the slip.
+  const [frozen, setFrozen] = useState<{
+    selections: Map<number, Selection>;
+    key: string;
+  } | null>(null);
 
   const models = new Map<number, Model | null>();
   feed.games.forEach((g, i) => {
-    models.set(g.id, predictions[i]?.data.data?.prediction ?? null);
+    models.set(g.id, predictions[i]?.data?.data?.prediction ?? null);
   });
-  const model = predictions.find((p) => p.data.data !== null)?.data.data?.model ?? null;
+  const model = predictions.find((p) => (p.data?.data ?? null) !== null)?.data?.data?.model ?? null;
 
   const [count, setCount] = useState(3);
   const [groups, setGroups] = useState<Set<number>>(new Set());
@@ -277,25 +314,39 @@ function CouponPage(): ReactElement {
   }
   const wanted = Math.min(count, feed.games.length);
   const markets = groups.size === 0 ? null : groups;
-  // Two different settings must not both look "up to date" in manual mode.
-  const settings = `${String(wanted)}|${[...groups].toSorted((a, b) => a - b).join(",")}`;
+  // The key tracks what the user asked for, not how many matches the feed happens to hold.
+  const settings = settingsKey(count, groups);
   // Auto mode follows the feed: the coupon is always the model's current one for these settings.
   const automatic = modelCoupon(feed.games, models, wanted, markets);
   const current: Array<Selection> = auto
     ? automatic
-    : [...selections.values()].filter((s) => {
-        // A game that left the feed, or a market the user unticked, cannot stay in a frozen coupon.
-        const game = feed.games.find((g) => g.id === s.gameId);
-        return game !== undefined && (markets === null || markets.has(s.groupId));
-      });
-  const stale = !auto && manualSettings !== settings;
+    : pruneSelections(frozen === null ? [] : [...frozen.selections.values()], feed.games, markets);
+  const stale = !auto && frozen !== null && frozen.key !== settings;
   const generate = (): void => {
-    setSelections(new Map(automatic.map((s) => [s.gameId, s])));
-    setManualSettings(settings);
+    setFrozen({
+      selections: new Map(automatic.map((s) => [s.gameId, s])),
+      key: settings,
+    });
+  };
+  // Adds the model's next best matches to a frozen coupon the user emptied, without touching the
+  // ones they kept.
+  const complete = (): void => {
+    const filled = extendCoupon(feed.games, models, wanted, markets, current);
+    setFrozen({ selections: new Map(filled.map((s) => [s.gameId, s])), key: settings });
+  };
+  const remove = (gameId: number): void => {
+    setFrozen((prev) => {
+      if (prev === null) {
+        return prev;
+      }
+      const next = new Map(prev.selections);
+      next.delete(gameId);
+      return { ...prev, selections: next };
+    });
   };
   const setAutoMode = (checked: boolean): void => {
     setAuto(checked);
-    // Turning auto off keeps the coupon on screen instead of clearing it.
+    // Turning auto off freezes exactly the coupon on screen instead of clearing it.
     if (!checked) {
       generate();
     }
@@ -316,21 +367,25 @@ function CouponPage(): ReactElement {
   const legs: Array<Leg> = [];
   for (const s of current) {
     const game = feed.games.find((g) => g.id === s.gameId);
-    const pick = game === undefined ? null : toPick(game, s, models.get(game.id) ?? null);
+    if (game === undefined) {
+      continue;
+    }
+    const pick = toPick(game, s, models.get(game.id) ?? null);
     if (pick !== null) {
       picks.push(pick);
     }
-    const leg = game === undefined ? null : coldbetLeg(game, s);
+    const leg = coldbetLeg(game, s);
     if (leg !== null) {
       legs.push(leg);
     }
   }
+  const short = picks.length < wanted;
 
   return (
     <main className="mx-auto min-h-screen max-w-3xl px-4 pt-6">
       <section className="rounded-2xl border bg-card p-4">
         <div className="flex items-baseline justify-between gap-2">
-          <h2 className="text-sm font-semibold">Coupon automatique</h2>
+          <h2 className="text-sm font-semibold">{auto ? "Coupon automatique" : "Coupon figé"}</h2>
           {auto && (
             <span className="inline-flex items-center gap-1.5 rounded-full bg-muted px-2 py-0.5 font-mono text-[10px] uppercase tracking-widest text-hack">
               <span className="size-1.5 animate-pulse rounded-full bg-hack" />
@@ -403,26 +458,42 @@ function CouponPage(): ReactElement {
             onClick={generate}
             className="mt-4 w-full rounded-2xl bg-primary px-4 py-3 text-sm font-semibold text-primary-foreground transition-transform duration-150 active:scale-[0.99]"
           >
-            Générer un coupon de paris
+            {stale ? "Générer avec ces réglages" : "Générer un coupon de paris"}
           </button>
           {stale && (
             <p className="mt-2 text-center text-xs font-medium text-primary motion-safe:animate-in motion-safe:fade-in">
-              Réglages modifiés : générez pour appliquer.
+              Réglages modifiés : le coupon affiché garde les anciens.
             </p>
+          )}
+          {!stale && short && (
+            <button
+              type="button"
+              onClick={complete}
+              className="mt-2 w-full rounded-2xl border border-input bg-background px-4 py-2 text-xs font-semibold text-foreground transition-colors hover:border-primary/50"
+            >
+              {picks.length === 0
+                ? "Remplir avec le modèle"
+                : `Compléter avec le modèle (${String(picks.length)}/${String(wanted)})`}
+            </button>
           )}
         </>
       )}
-      <div aria-live="polite">{picks.length > 0 && <Slip picks={picks} legs={legs} />}</div>
-      {picks.length > 0 && picks.length < wanted && (
+      <div aria-live="polite">
+        {picks.length > 0 && <Slip picks={picks} legs={legs} onRemove={auto ? null : remove} />}
+      </div>
+      {short && picks.length > 0 && (
         <p className="mt-2 text-center text-xs text-muted-foreground">
-          {String(picks.length)} match{picks.length > 1 ? "s" : ""} affiché
-          {picks.length > 1 ? "s" : ""} sur {String(wanted)} : les autres n&apos;ont aucun pari
-          ouvert.
+          {String(picks.length)} match{picks.length > 1 ? "s" : ""} sur {String(wanted)}
+          {auto
+            ? " : les autres n'ont aucun pari ouvert dans ces marchés."
+            : " : le coupon est figé, complétez-le ou générez à nouveau."}
         </p>
       )}
-      {current.length > 0 && picks.length === 0 && (
-        <p className="mt-2 text-center text-xs text-destructive">
-          Ces paris ne sont plus disponibles : générez un nouveau coupon.
+      {feed.games.length > 0 && picks.length === 0 && !stale && (
+        <p className="mt-2 text-center text-xs text-muted-foreground">
+          {auto
+            ? "Aucun pari ouvert dans ces marchés pour le moment."
+            : "Coupon vide : remplissez-le avec le modèle ou générez-en un nouveau."}
         </p>
       )}
       <WinWinLoad />

@@ -4,9 +4,12 @@ import {
   bestSelection,
   coldbetLeg,
   combine,
+  extendCoupon,
   isValue,
   modelCoupon,
   modelProbability,
+  pruneSelections,
+  settingsKey,
 } from "@/lib/coupon";
 import type { Pick } from "@/lib/coupon";
 import type { Game, Outcome } from "@/lib/feed.functions";
@@ -202,5 +205,66 @@ describe("bestSelection", () => {
       [8, null],
     ]);
     expect(modelCoupon([game, other], models, 2, null)).toHaveLength(2);
+  });
+});
+
+describe("coupon state", () => {
+  function one(id: number, odd: string, blocked = false): Game {
+    return {
+      id,
+      league: "",
+      leagueLogo: null,
+      home: `H${String(id)}`,
+      away: `A${String(id)}`,
+      homeLogo: null,
+      awayLogo: null,
+      status: "",
+      score: null,
+      start: null,
+      odds: null,
+      markets: [{ groupId: 1, name: "1X2", outcomes: [outcome(1, odd, { blocked })] }],
+    };
+  }
+
+  it("keys the settings on what the user asked, not on the feed size", () => {
+    expect(settingsKey(3, new Set([19, 1]))).toBe(settingsKey(3, new Set([1, 19])));
+    expect(settingsKey(4, new Set([1]))).not.toBe(settingsKey(3, new Set([1])));
+    expect(settingsKey(3, new Set())).not.toBe(settingsKey(3, new Set([1])));
+  });
+
+  it("prunes a frozen coupon of the legs it can no longer honour", () => {
+    const legs = [
+      { gameId: 1, groupId: 1, outcomeKey: "1-" },
+      { gameId: 2, groupId: 1, outcomeKey: "1-" },
+      { gameId: 9, groupId: 1, outcomeKey: "1-" },
+      { gameId: 3, groupId: 1, outcomeKey: "1-" },
+    ];
+    expect(
+      pruneSelections(legs, [one(1, "1.6"), one(2, "1.9"), one(3, "1.5", true)], null),
+    ).toEqual([legs[0], legs[1]]);
+  });
+
+  it("drops a market the user unticked", () => {
+    const s = { gameId: 1, groupId: 19, outcomeKey: "180-" };
+    const g: Game = {
+      ...one(1, "1.8"),
+      markets: [{ groupId: 19, name: "BTTS", outcomes: [outcome(180, "1.8")] }],
+    };
+    expect(pruneSelections([s], [g], new Set([1]))).toEqual([]);
+    expect(pruneSelections([s], [g], new Set([19]))).toEqual([s]);
+  });
+
+  it("complements an edited coupon with other matches, never the ones kept", () => {
+    const models = new Map<number, Prediction["prediction"] | null>([
+      [1, model],
+      [2, model],
+    ]);
+    const kept = [{ gameId: 2, groupId: 1, outcomeKey: "1-" }];
+    const filled = extendCoupon([one(1, "1.6"), one(2, "1.9")], models, 2, null, kept);
+    expect(filled).toHaveLength(2);
+    expect(filled[0]).toEqual(kept[0]);
+    expect(new Set(filled.map((s) => s.gameId)).size).toBe(2);
+    expect(filled[1]?.gameId).toBe(1);
+    expect(extendCoupon([one(1, "1.6"), one(2, "1.9")], models, 1, null, kept)).toEqual(kept);
   });
 });

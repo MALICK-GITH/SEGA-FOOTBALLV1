@@ -245,6 +245,45 @@ function fallbackSelection(game: Game, groups: ReadonlySet<number> | null): Sele
   return best?.s ?? null;
 }
 
+// What the user asked for, as one key: the count they picked and the markets they ticked. The feed
+// can shrink or grow underneath a frozen coupon without making the settings look changed.
+export function settingsKey(count: number, groups: ReadonlySet<number>): string {
+  return `${String(count)}|${[...groups].toSorted((a, b) => a - b).join(",")}`;
+}
+
+// A frozen coupon keeps only the legs it can still honour: the game is in the feed, the market is
+// not unticked, and the bet is still offered. The rest goes, in the order the user had it.
+export function pruneSelections(
+  selections: ReadonlyArray<Selection>,
+  games: ReadonlyArray<Game>,
+  groups: ReadonlySet<number> | null,
+): Array<Selection> {
+  return selections.filter((s) => {
+    const game = games.find((g) => g.id === s.gameId);
+    if (game === undefined || (groups !== null && !groups.has(s.groupId))) {
+      return false;
+    }
+    const found = findOutcome(game, s);
+    return found !== null && !found.outcome.blocked;
+  });
+}
+
+// Complements a coupon the user edited: the model's next best matches, never a game already in it,
+// up to `count` matches in total.
+export function extendCoupon(
+  games: Array<Game>,
+  models: ReadonlyMap<number, Model | null>,
+  count: number,
+  groups: ReadonlySet<number> | null,
+  keep: ReadonlyArray<Selection>,
+): Array<Selection> {
+  const used = new Set(keep.map((s) => s.gameId));
+  const ranked = modelCoupon(games, models, games.length, groups).filter(
+    (s) => !used.has(s.gameId),
+  );
+  return [...keep, ...ranked.slice(0, Math.max(0, count - keep.length))];
+}
+
 // The model's coupon: the best pick of each match (only in the chosen markets), keeping the `count` most likely matches.
 export function modelCoupon(
   games: Array<Game>,

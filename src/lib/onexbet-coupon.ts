@@ -199,8 +199,8 @@ async function verifyOn(
   if (parsed.data.Success === false) {
     return false;
   }
-  const events = parsed.data.Value?.Events;
-  if (events === undefined || events.length === 0 || events.length !== legs.length) {
+  const events = parsed.data.Value?.Events ?? [];
+  if (events.length === 0 || events.length !== legs.length) {
     return false;
   }
   const byGame = new Map(events.map((event) => [event.GameId, event]));
