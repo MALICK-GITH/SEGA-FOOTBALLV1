@@ -97,29 +97,33 @@ const inputSchema = z.object({
 
 export type PredictionInput = z.infer<typeof inputSchema>;
 
+// The network call behind the server function, exported so server code (the share image) can ask
+// the model without going through HTTP.
+export async function loadPrediction(data: PredictionInput): Promise<PredictionResult> {
+  const url = new URL(API);
+  url.searchParams.set("home", data.home);
+  url.searchParams.set("away", data.away);
+  if (data.score !== undefined) {
+    url.searchParams.set("score", data.score);
+  }
+  if (data.remaining !== undefined) {
+    url.searchParams.set("remaining", data.remaining.toFixed(2));
+  }
+  try {
+    const res = await fetch(url, { signal: AbortSignal.timeout(10_000) });
+    if (!res.ok) {
+      return { data: null, error: "Pronostic indisponible pour ce match." };
+    }
+    const parsed = predictionSchema.safeParse(await res.json());
+    if (!parsed.success) {
+      return { data: null, error: "Pronostic indisponible pour ce match." };
+    }
+    return { data: parsed.data, error: null };
+  } catch {
+    return { data: null, error: "Pronostic indisponible pour le moment." };
+  }
+}
+
 export const getPrediction = createServerFn({ method: "GET" })
   .validator(inputSchema)
-  .handler(async ({ data }): Promise<PredictionResult> => {
-    const url = new URL(API);
-    url.searchParams.set("home", data.home);
-    url.searchParams.set("away", data.away);
-    if (data.score !== undefined) {
-      url.searchParams.set("score", data.score);
-    }
-    if (data.remaining !== undefined) {
-      url.searchParams.set("remaining", data.remaining.toFixed(2));
-    }
-    try {
-      const res = await fetch(url, { signal: AbortSignal.timeout(10_000) });
-      if (!res.ok) {
-        return { data: null, error: "Pronostic indisponible pour ce match." };
-      }
-      const parsed = predictionSchema.safeParse(await res.json());
-      if (!parsed.success) {
-        return { data: null, error: "Pronostic indisponible pour ce match." };
-      }
-      return { data: parsed.data, error: null };
-    } catch {
-      return { data: null, error: "Pronostic indisponible pour le moment." };
-    }
-  });
+  .handler(({ data }): Promise<PredictionResult> => loadPrediction(data));

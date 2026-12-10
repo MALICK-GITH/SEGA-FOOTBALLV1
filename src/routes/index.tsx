@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 import type { ReactElement } from "react";
 import { ChannelPromo } from "../components/channel-promo";
 import type { Game } from "../lib/feed.functions";
-import { feedQuery } from "../lib/queries";
+import { feedQuery, loadFeed } from "../lib/queries";
 
 export const Route = createFileRoute("/")({
   head: () => ({
@@ -21,7 +21,7 @@ export const Route = createFileRoute("/")({
       { name: "twitter:card", content: "summary" },
     ],
   }),
-  loader: ({ context }) => context.queryClient.ensureQueryData(feedQuery),
+  loader: ({ context }) => loadFeed(context.queryClient),
   component: Index,
   errorComponent: FeedError,
   notFoundComponent: () => <p className="p-8 text-center">Introuvable.</p>,

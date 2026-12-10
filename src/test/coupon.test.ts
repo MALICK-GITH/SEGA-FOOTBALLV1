@@ -208,24 +208,24 @@ describe("bestSelection", () => {
   });
 });
 
-describe("coupon state", () => {
-  function one(id: number, odd: string, blocked = false): Game {
-    return {
-      id,
-      league: "",
-      leagueLogo: null,
-      home: `H${String(id)}`,
-      away: `A${String(id)}`,
-      homeLogo: null,
-      awayLogo: null,
-      status: "",
-      score: null,
-      start: null,
-      odds: null,
-      markets: [{ groupId: 1, name: "1X2", outcomes: [outcome(1, odd, { blocked })] }],
-    };
-  }
+function one(id: number, odd: string, blocked = false): Game {
+  return {
+    id,
+    league: "",
+    leagueLogo: null,
+    home: `H${String(id)}`,
+    away: `A${String(id)}`,
+    homeLogo: null,
+    awayLogo: null,
+    status: "",
+    score: null,
+    start: null,
+    odds: null,
+    markets: [{ groupId: 1, name: "1X2", outcomes: [outcome(1, odd, { blocked })] }],
+  };
+}
 
+describe("coupon state", () => {
   it("keys the settings on what the user asked, not on the feed size", () => {
     expect(settingsKey(3, new Set([19, 1]))).toBe(settingsKey(3, new Set([1, 19])));
     expect(settingsKey(4, new Set([1]))).not.toBe(settingsKey(3, new Set([1])));

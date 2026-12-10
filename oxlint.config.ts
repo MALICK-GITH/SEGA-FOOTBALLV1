@@ -169,6 +169,10 @@ export default {
     "mobile/**",
     "desktop/**",
     ".lovable/**",
+    // A classic service worker is a deployment asset, not app source: it runs in the worker
+    // global scope, which the DOM lib does not describe, so every type-aware finding on it is
+    // an artefact of the missing program rather than a defect.
+    "public/sw.js",
   ],
   rules: { ...strict.rules, ...FRAMEWORK },
   overrides: [

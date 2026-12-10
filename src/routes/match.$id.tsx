@@ -5,23 +5,58 @@ import type { ReactElement, ReactNode } from "react";
 import type { Game } from "../lib/feed.functions";
 import type { Prediction } from "../lib/prediction.functions";
 import { firstHalfScores } from "../lib/half-time";
-import { feedQuery, predictionQuery } from "../lib/queries";
+import { pickLabel } from "../lib/match-text";
+import { feedQuery, loadFeed, loadPrediction, predictionQuery } from "../lib/queries";
+import { siteOrigin } from "../lib/site.functions";
 
 function findGame(games: Array<Game>, id: string): Game | undefined {
   return games.find((g) => String(g.id) === id);
 }
 
 export const Route = createFileRoute("/match/$id")({
-  head: () => ({
-    meta: [{ title: "Pronostic — Foot TV" }, { name: "robots", content: "noindex" }],
-  }),
   loader: async ({ context, params }) => {
-    const feed = await context.queryClient.ensureQueryData(feedQuery);
+    const feed = await loadFeed(context.queryClient);
     const game = findGame(feed.games, params.id);
     if (game === undefined) {
       throw notFound();
     }
-    await context.queryClient.ensureQueryData(predictionQuery(game));
+    const prediction = await loadPrediction(context.queryClient, game);
+    const origin = await siteOrigin();
+    return { game, prediction, origin };
+  },
+  head: ({ loaderData, params }) => {
+    const game = loaderData?.game;
+    if (game === undefined) {
+      return { meta: [{ title: "Pronostic — Foot TV" }] };
+    }
+    const model = loaderData?.prediction.data?.prediction ?? null;
+    const confidence = model === null ? null : Math.round(model.confidence * 100);
+    const pick = model === null ? null : pickLabel(model.pick, game.home, game.away);
+    const description =
+      model === null || confidence === null
+        ? `${game.home} - ${game.away} : cotes, forme et marchés SEGA Football.`
+        : `${pick} · confiance ${String(confidence)} % · ${game.league}. Pronostic du modèle Foot TV.`;
+    const page = `${loaderData?.origin ?? ""}/match/${params.id}`;
+    const image = `${loaderData?.origin ?? ""}/api/og/${params.id}`;
+    return {
+      meta: [
+        { title: `${game.home} - ${game.away} · Pronostic Foot TV` },
+        { name: "description", content: description },
+        { name: "robots", content: "noindex" },
+        { property: "og:title", content: `${game.home} - ${game.away}` },
+        { property: "og:description", content: description },
+        { property: "og:type", content: "article" },
+        { property: "og:url", content: page },
+        { property: "og:locale", content: "fr_FR" },
+        { property: "og:image", content: image },
+        { property: "og:image:width", content: "1200" },
+        { property: "og:image:height", content: "630" },
+        { property: "og:image:alt", content: `${game.home} - ${game.away}` },
+        { name: "twitter:card", content: "summary_large_image" },
+        { name: "twitter:image", content: image },
+      ],
+      links: [{ rel: "canonical", href: page }],
+    };
   },
   component: MatchPage,
   errorComponent: MatchError,
@@ -60,16 +95,6 @@ function pct(p: number): string {
 function day(iso: string): string {
   const [y, m, d] = iso.slice(0, 10).split("-");
   return `${d}/${m}/${y}`;
-}
-
-function pickLabel(pick: string, game: Game): string {
-  if (pick === "1") {
-    return `Victoire ${game.home}`;
-  }
-  if (pick === "2") {
-    return `Victoire ${game.away}`;
-  }
-  return "Match nul";
 }
 
 function oddNumber(odd: string | null): number | null {
@@ -155,7 +180,7 @@ function PredictionView({ game, p }: { game: Game; p: Prediction }): ReactElemen
     <div className="grid gap-3">
       <section className="rounded-xl border-2 border-primary bg-card p-5 text-center">
         <p className="text-xs text-muted-foreground">Pronostic du modèle</p>
-        <p className="mt-1 text-2xl font-bold">{pickLabel(pr.pick, game)}</p>
+        <p className="mt-1 text-2xl font-bold">{pickLabel(pr.pick, game.home, game.away)}</p>
         <p className="mt-1 text-sm text-primary">Confiance {pct(pr.confidence)}</p>
         <p className="mt-2 text-xs text-muted-foreground">
           Score le plus probable : {pr.topScores[0]?.score.replace(":", " - ") ?? "—"} · buts

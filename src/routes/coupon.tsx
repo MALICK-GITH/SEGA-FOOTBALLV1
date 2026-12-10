@@ -24,7 +24,7 @@ import type { Pick, Selection } from "../lib/coupon";
 import { legsKey } from "../lib/coupon-codes";
 import { IMAGE_FILE, couponPng, downloadBlob } from "../lib/coupon-image";
 import type { Prediction } from "../lib/prediction.functions";
-import { feedQuery, predictionQuery } from "../lib/queries";
+import { feedQuery, loadFeed, loadPrediction, predictionQuery } from "../lib/queries";
 
 type Model = Prediction["prediction"];
 
@@ -48,10 +48,8 @@ export const Route = createFileRoute("/coupon")({
     ],
   }),
   loader: async ({ context }) => {
-    const feed = await context.queryClient.ensureQueryData(feedQuery);
-    await Promise.all(
-      feed.games.map((g) => context.queryClient.ensureQueryData(predictionQuery(g))),
-    );
+    const feed = await loadFeed(context.queryClient);
+    await Promise.all(feed.games.map((g) => loadPrediction(context.queryClient, g)));
   },
   component: CouponPage,
   errorComponent: CouponError,

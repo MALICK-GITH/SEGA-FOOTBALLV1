@@ -21,7 +21,7 @@ const DEPLOY_PRESET_ALIASES = new Map([
 ]);
 
 function resolveDeployPreset(): string | undefined {
-  const target = process.env.DEPLOY_TARGET;
+  const target = process.env["DEPLOY_TARGET"];
   if (target === undefined || target === "") {
     return undefined;
   }

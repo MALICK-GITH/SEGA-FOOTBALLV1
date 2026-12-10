@@ -11,7 +11,9 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as CouponRouteImport } from './routes/coupon'
+import { Route as OfflineRouteImport } from './routes/offline'
 import { Route as MatchIdRouteImport } from './routes/match.$id'
+import { Route as ApiOgIdRouteImport } from './routes/api/og.$id'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -23,40 +25,58 @@ const CouponRoute = CouponRouteImport.update({
   path: '/coupon',
   getParentRoute: () => rootRouteImport,
 } as any)
+const OfflineRoute = OfflineRouteImport.update({
+  id: '/offline',
+  path: '/offline',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const MatchIdRoute = MatchIdRouteImport.update({
   id: '/match/$id',
   path: '/match/$id',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiOgIdRoute = ApiOgIdRouteImport.update({
+  id: '/api/og/$id',
+  path: '/api/og/$id',
   getParentRoute: () => rootRouteImport,
 } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/coupon': typeof CouponRoute
+  '/offline': typeof OfflineRoute
   '/match/$id': typeof MatchIdRoute
+  '/api/og/$id': typeof ApiOgIdRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/coupon': typeof CouponRoute
+  '/offline': typeof OfflineRoute
   '/match/$id': typeof MatchIdRoute
+  '/api/og/$id': typeof ApiOgIdRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/coupon': typeof CouponRoute
+  '/offline': typeof OfflineRoute
   '/match/$id': typeof MatchIdRoute
+  '/api/og/$id': typeof ApiOgIdRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/coupon' | '/match/$id'
+  fullPaths: '/' | '/coupon' | '/offline' | '/match/$id' | '/api/og/$id'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/coupon' | '/match/$id'
-  id: '__root__' | '/' | '/coupon' | '/match/$id'
+  to: '/' | '/coupon' | '/offline' | '/match/$id' | '/api/og/$id'
+  id: '__root__' | '/' | '/coupon' | '/offline' | '/match/$id' | '/api/og/$id'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   CouponRoute: typeof CouponRoute
+  OfflineRoute: typeof OfflineRoute
   MatchIdRoute: typeof MatchIdRoute
+  ApiOgIdRoute: typeof ApiOgIdRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -75,11 +95,25 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof CouponRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/offline': {
+      id: '/offline'
+      path: '/offline'
+      fullPath: '/offline'
+      preLoaderRoute: typeof OfflineRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/match/$id': {
       id: '/match/$id'
       path: '/match/$id'
       fullPath: '/match/$id'
       preLoaderRoute: typeof MatchIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/og/$id': {
+      id: '/api/og/$id'
+      path: '/api/og/$id'
+      fullPath: '/api/og/$id'
+      preLoaderRoute: typeof ApiOgIdRouteImport
       parentRoute: typeof rootRouteImport
     }
   }
@@ -88,7 +122,9 @@ declare module '@tanstack/react-router' {
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   CouponRoute: CouponRoute,
+  OfflineRoute: OfflineRoute,
   MatchIdRoute: MatchIdRoute,
+  ApiOgIdRoute: ApiOgIdRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

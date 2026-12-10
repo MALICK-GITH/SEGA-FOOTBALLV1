@@ -1,13 +1,17 @@
 import { queryOptions } from "@tanstack/react-query";
+import type { QueryClient } from "@tanstack/react-query";
 import { getFeed } from "./feed.functions";
 import type { FeedResult, Game } from "./feed.functions";
 import { getPrediction } from "./prediction.functions";
 import type { PredictionInput, PredictionResult } from "./prediction.functions";
 
+/** How long a feed answer counts as fresh; the pages refetch on the same beat. */
+export const FEED_STALE_MS = 30_000;
+
 export const feedQuery = queryOptions<FeedResult>({
   queryKey: ["feed"],
   queryFn: () => getFeed(),
-  refetchInterval: 30_000,
+  refetchInterval: FEED_STALE_MS,
   retry: 3,
 });
 
@@ -38,4 +42,14 @@ export function predictionQuery(game: Game): ReturnType<typeof predictionOptions
     ["prediction", game.id, input.score ?? "", input.remaining ?? -1],
     input,
   );
+}
+
+// What the route loaders ask for: cached data while it is fresh, a fetch once it is not. A
+// prediction always belongs to the current score and minute, so it is never reused.
+export function loadFeed(queryClient: QueryClient): Promise<FeedResult> {
+  return queryClient.query({ ...feedQuery, staleTime: FEED_STALE_MS });
+}
+
+export function loadPrediction(queryClient: QueryClient, game: Game): Promise<PredictionResult> {
+  return queryClient.query({ ...predictionQuery(game), staleTime: 0 });
 }

@@ -44,7 +44,9 @@ skips the files Lovable Cloud and Lovable Auth generate under
 `src/integrations/`. Both tools skip the Lovable Emails files
 (`src/routes/lovable/email/`, `src/routes/email/unsubscribe.ts`,
 `src/lib/email-templates/`), companion apps (`expo/`, `mobile/`, `desktop/`),
-`.lovable/` and agent tooling folders. The script reports ESLint errors only;
+`.lovable/`, agent tooling folders, and `public/sw.js` — a classic service
+worker runs in the worker global scope that the DOM lib does not describe, so
+its type-aware findings say nothing about the code. The script reports ESLint errors only;
 formatting is a warning, which `bunx eslint .` shows and `bunx eslint --fix .`
 applies. Oxlint runs only after ESLint passes. When Lovable reports a `lint`
 build error, that is this script failing after your last edit. The rules
@@ -70,3 +72,5 @@ them unused.
 - The four bookmakers are created from one button: src/components/coupon-codes.tsx runs the four existing server functions in parallel, fills each row as it lands, retries a single row, and clears everything when the legs change; the result → row mapping is pure in src/lib/coupon-codes.ts and tested in src/test/coupon-codes.test.ts. Why: four sequential clicks and four different result shapes were the only reason the page needed four components.
 - The home page is a broadcast board: a terminal hero with the live count and the coupon CTA, filter pills (all / live / upcoming), scoreboard cards with the score in a dark mono pill and odds as a segmented row, and a 300px rail holding the channel promo and two shortcuts; the shell is max-w-5xl so header, content and footer share one width. Live cards carry a left accent and a pulsing dot. Why: the old page was a flat stack of identical cards under a giant coupon button.
 - The home page carries one promo card, src/components/channel-promo.tsx: a full-width 16:9 video thumbnail on top, then the Telegram channel title, then two actions — channel, video. /coupon keeps the one-line video link. Why: two stacked promo blocks above the matches read as clutter, and the video is the channel's own content; a click opens YouTube in a new tab instead of embedding the player.
+- The site is installable: public/manifest.webmanifest declares name, standalone display, theme, lang fr and a /coupon shortcut; the icons in public/icons come from scripts/make-icons.mjs (node:zlib, no dependency); public/sw.js precaches /offline, answers a lost navigation with it, keeps network-first navigations and cache-first /assets, and is registered only in production from src/routes/__root.tsx. The document is lang="fr". Why: the site is meant to stay open, and no network must show a screen instead of the browser's error page.
+- Match pages carry a share card: the server route /api/og/$id draws a 1200x630 PNG in src/lib/match-og.ts through src/lib/png.ts (RGBA rows, CompressionStream deflate, no image library) and a built-in 5x7 bitmap font, fed by loadGames and loadPrediction; the match loader also returns siteOrigin (src/lib/site.functions.ts) and head() sets og:title, og:description, og:url, og:image, canonical and keeps noindex. Why: Telegram previews need an absolute image URL, and a link without a card is not clicked. Tests in src/test/png.test.ts, src/test/match-og.test.ts and src/test/pwa.test.ts.
