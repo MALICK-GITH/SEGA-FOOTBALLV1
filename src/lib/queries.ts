@@ -11,6 +11,9 @@ export const FEED_STALE_MS = 30_000;
 export const feedQuery = queryOptions<FeedResult>({
   queryKey: ["feed"],
   queryFn: () => getFeed(),
+  // Fresh for one beat: a page seeded by the server renders its own data on hydration instead of
+  // refetching into a different score, then follows the same beat as the refetch interval.
+  staleTime: FEED_STALE_MS,
   refetchInterval: FEED_STALE_MS,
   retry: 3,
 });
@@ -34,6 +37,9 @@ const predictionOptions = (queryKey: PredictionKey, input: PredictionInput) =>
   queryOptions<PredictionResult, Error, PredictionResult, PredictionKey>({
     queryKey,
     queryFn: () => getPrediction({ data: input }),
+    // The key already carries the score and the minute, so the same key means the same question:
+    // keep the answer for one beat instead of asking again the moment the page hydrates.
+    staleTime: FEED_STALE_MS,
   });
 
 export function predictionQuery(game: Game): ReturnType<typeof predictionOptions> {
