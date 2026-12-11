@@ -24,7 +24,13 @@ export function CouponCodes({ legs }: { legs: Array<Leg> }): ReactElement {
   const [forKey, setForKey] = useState("");
   const [copied, setCopied] = useState<BookmakerKey | null>(null);
   const [copyFailed, setCopyFailed] = useState<BookmakerKey | null>(null);
+  const [clipboardReady, setClipboardReady] = useState(true);
   const [slow, setSlow] = useState(false);
+
+  useEffect(() => {
+    const clipboard: Clipboard | undefined = navigator.clipboard;
+    setClipboardReady(clipboard !== undefined);
+  }, []);
 
   const key = legsKey(legs);
   const fresh = forKey === key;
@@ -170,18 +176,42 @@ export function CouponCodes({ legs }: { legs: Array<Leg> }): ReactElement {
     return <p className="text-[11px] text-muted-foreground">en attente</p>;
   };
 
-  const copy = (code: string, bookmaker: BookmakerKey): void => {
-    navigator.clipboard
-      .writeText(code)
-      .then(() => {
-        setCopied(bookmaker);
-        setCopyFailed(null);
-        return null;
-      })
-      .catch(() => {
-        setCopied(null);
-        setCopyFailed(bookmaker);
-      });
+  // Over plain http (a phone on the LAN) navigator.clipboard does not exist at all, so calling it
+  // threw inside the click handler and the button looked dead. The fallback selects the code so the
+  // system copy bubble has something to take.
+  const selectCode = (bookmaker: BookmakerKey): void => {
+    const target = document.querySelector(`[data-code="${bookmaker}"]`);
+    if (target !== null) {
+      const range = document.createRange();
+      range.selectNodeContents(target);
+      const selection = window.getSelection();
+      if (selection !== null) {
+        selection.removeAllRanges();
+        selection.addRange(range);
+      }
+    }
+    setCopied(null);
+    setCopyFailed(bookmaker);
+  };
+
+  const copy = async (code: string | null, bookmaker: BookmakerKey): Promise<void> => {
+    if (code === null) {
+      return;
+    }
+    try {
+      await navigator.clipboard.writeText(code);
+      setCopied(bookmaker);
+      setCopyFailed(null);
+    } catch {
+      selectCode(bookmaker);
+    }
+  };
+
+  const copyLabel = (line: CodeRow): string => {
+    if (copied === line.key) {
+      return "Copié ✓";
+    }
+    return clipboardReady ? "Copier" : "Sélectionner";
   };
 
   return (
@@ -209,25 +239,30 @@ export function CouponCodes({ legs }: { legs: Array<Leg> }): ReactElement {
             {line.code !== null && (
               <div className="mt-1 flex items-center justify-between gap-2">
                 <p
-                  className="select-all font-mono text-2xl font-bold tracking-widest motion-safe:animate-in motion-safe:fade-in motion-safe:zoom-in-95"
+                  data-code={line.key}
                   data-testid={`code-${line.key}`}
+                  className={`select-all font-mono text-2xl font-bold tracking-widest motion-safe:animate-in motion-safe:fade-in motion-safe:zoom-in-95 ${
+                    copyFailed === line.key ? "rounded-md ring-2 ring-primary/50" : ""
+                  }`}
                 >
                   {line.code}
                 </p>
                 <button
                   type="button"
                   onClick={() => {
-                    copy(line.code ?? "", line.key);
+                    void copy(line.code, line.key);
                   }}
-                  className="rounded-md border border-input px-3 py-1 font-mono text-[11px]"
+                  aria-label={`${copyLabel(line)} — code ${line.label}`}
+                  className="shrink-0 rounded-md border border-input px-3 py-1 font-mono text-[11px]"
                 >
-                  {copied === line.key ? "Copié ✓" : "Copier"}
+                  {copyLabel(line)}
                 </button>
               </div>
             )}
             {copyFailed === line.key && (
               <p className="mt-1 text-[11px] text-destructive">
-                Copie impossible : sélectionnez le code à la main.
+                Copie automatique indisponible ici : le code est sélectionné, copiez-le avec Ctrl+C
+                (ou « Copier » sur mobile).
               </p>
             )}
             {line.error !== null && <p className="mt-1 text-xs text-destructive">{line.error}</p>}
