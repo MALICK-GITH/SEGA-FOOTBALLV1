@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { codeRows, codesSummary, legsKey } from "@/lib/coupon-codes";
+import { BOOKMAKER_KEYS, bookmakersFrom, codeRows, codesSummary, legsKey } from "@/lib/coupon-codes";
 import type { CodeResults } from "@/lib/coupon-codes";
 import type { Leg } from "@/lib/coldbet-coupon";
 
@@ -151,5 +151,30 @@ describe("legsKey", () => {
 
   it("is stable for the same legs", () => {
     expect(legsKey([leg(7, 180, 0)])).toBe(legsKey([leg(7, 180, 0)]));
+  });
+});
+
+describe("bookmakersFrom", () => {
+  it("returns every bookmaker when nothing is stored", () => {
+    expect(bookmakersFrom(null)).toEqual([
+      "onex",
+      "coldbet",
+      "winwin",
+      "paripesa",
+      "betwinner",
+    ]);
+  });
+
+  it("keeps the stored choice in the site order", () => {
+    expect(bookmakersFrom('["betwinner","onex"]')).toEqual(["onex", "betwinner"]);
+  });
+
+  it("drops an unknown key", () => {
+    expect(bookmakersFrom('["onex","bwin"]')).toEqual(["onex"]);
+  });
+
+  it("falls back to every bookmaker when the value is broken or empty", () => {
+    expect(bookmakersFrom("not json")).toEqual([...BOOKMAKER_KEYS]);
+    expect(bookmakersFrom("[]")).toEqual([...BOOKMAKER_KEYS]);
   });
 });

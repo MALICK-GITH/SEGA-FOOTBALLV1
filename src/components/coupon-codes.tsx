@@ -6,7 +6,14 @@ import type { Leg } from "../lib/coldbet-coupon";
 import { saveBetwinnerCode } from "../lib/betwinner.functions";
 import { createColdbetCode } from "../lib/coldbet.functions";
 import type { BookmakerKey, CodeErrors, CodeRow } from "../lib/coupon-codes";
-import { codeRows, codesSummary, legsKey } from "../lib/coupon-codes";
+import {
+  BOOKMAKER_KEYS,
+  BOOKMAKER_LABELS,
+  bookmakersFrom,
+  codeRows,
+  codesSummary,
+  legsKey,
+} from "../lib/coupon-codes";
 import { save1xBetCode } from "../lib/onexbet.functions";
 import { saveParipesaCode } from "../lib/paripesa.functions";
 import { saveWinWinCode } from "../lib/winwin.functions";
@@ -29,11 +36,29 @@ export function CouponCodes({ legs }: { legs: Array<Leg> }): ReactElement {
   const [copyFailed, setCopyFailed] = useState<BookmakerKey | null>(null);
   const [clipboardReady, setClipboardReady] = useState(true);
   const [slow, setSlow] = useState(false);
+  const [enabled, setEnabled] = useState<Array<BookmakerKey>>([...BOOKMAKER_KEYS]);
 
   useEffect(() => {
     const clipboard: Clipboard | undefined = navigator.clipboard;
     setClipboardReady(clipboard !== undefined);
+    try {
+      setEnabled(bookmakersFrom(localStorage.getItem("foot-tv.bookmakers")));
+    } catch {
+      setEnabled([...BOOKMAKER_KEYS]);
+    }
   }, []);
+
+  const toggleBookmaker = (key: BookmakerKey): void => {
+    const next = enabled.includes(key)
+      ? enabled.filter((bookmaker) => bookmaker !== key)
+      : [...enabled, key];
+    setEnabled(next);
+    try {
+      localStorage.setItem("foot-tv.bookmakers", JSON.stringify(next));
+    } catch {
+      // Storage unavailable: the choice still holds for this page.
+    }
+  };
 
   const key = legsKey(legs);
   const fresh = forKey === key;
@@ -120,13 +145,7 @@ export function CouponCodes({ legs }: { legs: Array<Leg> }): ReactElement {
     setCopied(null);
     setCopyFailed(null);
     setSlow(false);
-    await Promise.allSettled([
-      runOne("onex"),
-      runOne("coldbet"),
-      runOne("winwin"),
-      runOne("paripesa"),
-      runOne("betwinner"),
-    ]);
+    await Promise.allSettled(enabled.map((bookmaker) => runOne(bookmaker)));
   };
 
   const retry = (bookmaker: BookmakerKey): void => {
@@ -164,7 +183,7 @@ export function CouponCodes({ legs }: { legs: Array<Leg> }): ReactElement {
       betwinner: fresh ? (betwinner.data ?? null) : null,
     },
     fresh ? errors : {},
-  );
+  ).filter((line) => enabled.includes(line.key));
   const running: Record<BookmakerKey, boolean> = {
     onex: fresh && onex.isPending,
     coldbet: fresh && coldbet.isPending,
@@ -231,17 +250,48 @@ export function CouponCodes({ legs }: { legs: Array<Leg> }): ReactElement {
     return clipboardReady ? "Copier" : "Sélectionner";
   };
 
+  const createLabel =
+    enabled.length === 0
+      ? "Choisir un bookmaker"
+      : enabled.length === BOOKMAKER_KEYS.length
+        ? "Créer les 5 codes"
+        : enabled.length === 1
+          ? "Créer le code"
+          : `Créer les ${String(enabled.length)} codes`;
+
   return (
     <div className="mt-3 border-t pt-3">
+      <details className="mb-2">
+        <summary className="flex cursor-pointer items-center justify-between text-xs font-semibold">
+          <span>Bookmakers</span>
+          <span className="font-mono text-[11px] text-muted-foreground">
+            {String(enabled.length)}/{String(BOOKMAKER_KEYS.length)} ▾
+          </span>
+        </summary>
+        <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1">
+          {BOOKMAKER_KEYS.map((bookmaker) => (
+            <label key={bookmaker} className="flex items-center gap-1.5 text-xs">
+              <input
+                type="checkbox"
+                checked={enabled.includes(bookmaker)}
+                onChange={() => {
+                  toggleBookmaker(bookmaker);
+                }}
+              />
+              {BOOKMAKER_LABELS[bookmaker]}
+            </label>
+          ))}
+        </div>
+      </details>
       <button
         type="button"
-        disabled={pending || legs.length === 0}
+        disabled={pending || legs.length === 0 || enabled.length === 0}
         onClick={() => {
           void createAll();
         }}
         className="w-full rounded-md bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground disabled:opacity-50"
       >
-        {pending ? "Création des codes…" : "Créer les 5 codes"}
+        {pending ? "Création des codes…" : createLabel}
       </button>
       <p className="mt-1 text-center text-[11px] text-muted-foreground">
         Chaque bookmaker répond de son côté ; les lignes se remplissent au fur et à mesure.

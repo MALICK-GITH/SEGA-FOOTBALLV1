@@ -1,3 +1,5 @@
+import { z } from "zod";
+
 import type { CreateResult as ColdbetResult, Leg } from "./coldbet-coupon";
 import type { SaveResult as BetwinnerResult } from "./betwinner-coupon";
 import type { OneXResult } from "./onexbet-coupon";
@@ -5,6 +7,42 @@ import type { SaveResult as ParipesaResult } from "./paripesa-coupon";
 import type { SaveResult as WinWinResult } from "./winwin-coupon";
 
 export type BookmakerKey = "onex" | "coldbet" | "winwin" | "paripesa" | "betwinner";
+
+export const BOOKMAKER_KEYS: ReadonlyArray<BookmakerKey> = [
+  "onex",
+  "coldbet",
+  "winwin",
+  "paripesa",
+  "betwinner",
+];
+
+export const BOOKMAKER_LABELS = {
+  onex: "1xBet",
+  coldbet: "Coldbet",
+  winwin: "WinWin",
+  paripesa: "Paripesa",
+  betwinner: "Betwinner",
+} satisfies Record<BookmakerKey, string>;
+
+const storedKeys = z.array(z.unknown());
+
+// The choice is stored as a JSON array; anything unreadable falls back to every bookmaker.
+export function bookmakersFrom(raw: string | null): Array<BookmakerKey> {
+  if (raw === null) {
+    return [...BOOKMAKER_KEYS];
+  }
+  let json: unknown;
+  try {
+    json = JSON.parse(raw);
+  } catch {
+    return [...BOOKMAKER_KEYS];
+  }
+  const parsed = storedKeys.safeParse(json);
+  if (!parsed.success || parsed.data.length === 0) {
+    return [...BOOKMAKER_KEYS];
+  }
+  return BOOKMAKER_KEYS.filter((key) => parsed.data.includes(key));
+}
 
 export interface CodeRow {
   key: BookmakerKey;
