@@ -9,11 +9,11 @@ function leg(gameId: number, type: number, param: number): Leg {
 }
 
 function empty(): CodeResults {
-  return { onex: null, coldbet: null, winwin: null, paripesa: null };
+  return { onex: null, coldbet: null, winwin: null, paripesa: null, betwinner: null };
 }
 
 describe("codeRows", () => {
-  it("maps the four bookmaker answers into one row each", () => {
+  it("maps the five bookmaker answers into one row each", () => {
     const rows = codeRows({
       onex: {
         success: true,
@@ -48,12 +48,26 @@ describe("codeRows", () => {
         expected: 3,
         error: null,
       },
+      betwinner: {
+        success: true,
+        code: "EEE55",
+        host: "betwinner.ci",
+        verified: true,
+        error: null,
+      },
     });
-    expect(rows.map((r) => r.label)).toEqual(["1xBet", "Coldbet", "WinWin", "Paripesa"]);
-    expect(rows.map((r) => r.code)).toEqual(["AAA11", "BBB22", "CCC33", "DDD44"]);
-    expect(rows.map((r) => r.verified)).toEqual([true, true, null, true]);
+    expect(rows.map((r) => r.label)).toEqual([
+      "1xBet",
+      "Coldbet",
+      "WinWin",
+      "Paripesa",
+      "Betwinner",
+    ]);
+    expect(rows.map((r) => r.code)).toEqual(["AAA11", "BBB22", "CCC33", "DDD44", "EEE55"]);
+    expect(rows.map((r) => r.verified)).toEqual([true, true, null, true, true]);
     expect(rows[3]?.detail).toContain("3/3");
-    expect(codesSummary(rows)).toBe("4/4 codes prêts · 3/3 vérifiés");
+    expect(rows[4]?.detail).toBe("✓ Vérifié chez Betwinner");
+    expect(codesSummary(rows)).toBe("5/5 codes prêts · 4/4 vérifiés");
   });
 
   it("keeps the bookmaker error and warnings on their own row", () => {
@@ -98,7 +112,7 @@ describe("codeRows", () => {
     });
     expect(rows[3]?.verified).toBe(false);
     expect(rows[3]?.detail).toBe("Non vérifié : ne pas l'utiliser tel quel");
-    expect(codesSummary(rows)).toBe("1/4 codes prêts · 0/1 vérifiés");
+    expect(codesSummary(rows)).toBe("1/5 codes prêts · 0/1 vérifiés");
   });
 
   it("adds a thrown error without hiding a bookmaker message", () => {

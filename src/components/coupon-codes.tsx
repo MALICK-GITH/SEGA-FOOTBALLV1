@@ -3,6 +3,7 @@ import { useServerFn } from "@tanstack/react-start";
 import { useEffect, useState } from "react";
 import type { ReactElement } from "react";
 import type { Leg } from "../lib/coldbet-coupon";
+import { saveBetwinnerCode } from "../lib/betwinner.functions";
 import { createColdbetCode } from "../lib/coldbet.functions";
 import type { BookmakerKey, CodeErrors, CodeRow } from "../lib/coupon-codes";
 import { codeRows, codesSummary, legsKey } from "../lib/coupon-codes";
@@ -17,10 +18,12 @@ export function CouponCodes({ legs }: { legs: Array<Leg> }): ReactElement {
   const saveColdbet = useServerFn(createColdbetCode);
   const saveWinWin = useServerFn(saveWinWinCode);
   const saveParipesa = useServerFn(saveParipesaCode);
+  const saveBetwinner = useServerFn(saveBetwinnerCode);
   const onex = useMutation({ mutationFn: saveOneX });
   const coldbet = useMutation({ mutationFn: saveColdbet });
   const winwin = useMutation({ mutationFn: saveWinWin });
   const paripesa = useMutation({ mutationFn: saveParipesa });
+  const betwinner = useMutation({ mutationFn: saveBetwinner });
   const [forKey, setForKey] = useState("");
   const [copied, setCopied] = useState<BookmakerKey | null>(null);
   const [copyFailed, setCopyFailed] = useState<BookmakerKey | null>(null);
@@ -34,7 +37,8 @@ export function CouponCodes({ legs }: { legs: Array<Leg> }): ReactElement {
 
   const key = legsKey(legs);
   const fresh = forKey === key;
-  const pending = onex.isPending || coldbet.isPending || winwin.isPending || paripesa.isPending;
+  const pending =
+    onex.isPending || coldbet.isPending || winwin.isPending || paripesa.isPending || betwinner.isPending;
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -77,6 +81,9 @@ export function CouponCodes({ legs }: { legs: Array<Leg> }): ReactElement {
         return;
       case "paripesa":
         await paripesa.mutateAsync({ data: { legs: oneXLegs } });
+        return;
+      case "betwinner":
+        await betwinner.mutateAsync({ data: { legs: oneXLegs } });
     }
   };
 
@@ -93,6 +100,9 @@ export function CouponCodes({ legs }: { legs: Array<Leg> }): ReactElement {
         return;
       case "paripesa":
         paripesa.reset();
+        return;
+      case "betwinner":
+        betwinner.reset();
     }
   };
 
@@ -101,6 +111,7 @@ export function CouponCodes({ legs }: { legs: Array<Leg> }): ReactElement {
     coldbet.reset();
     winwin.reset();
     paripesa.reset();
+    betwinner.reset();
   };
 
   const createAll = async (): Promise<void> => {
@@ -114,6 +125,7 @@ export function CouponCodes({ legs }: { legs: Array<Leg> }): ReactElement {
       runOne("coldbet"),
       runOne("winwin"),
       runOne("paripesa"),
+      runOne("betwinner"),
     ]);
   };
 
@@ -139,6 +151,9 @@ export function CouponCodes({ legs }: { legs: Array<Leg> }): ReactElement {
   if (paripesa.isError) {
     errors.paripesa = "Impossible de joindre Paripesa. Réessayez.";
   }
+  if (betwinner.isError) {
+    errors.betwinner = "Impossible de joindre Betwinner. Réessayez.";
+  }
 
   const rows = codeRows(
     {
@@ -146,6 +161,7 @@ export function CouponCodes({ legs }: { legs: Array<Leg> }): ReactElement {
       coldbet: fresh ? (coldbet.data ?? null) : null,
       winwin: fresh ? (winwin.data ?? null) : null,
       paripesa: fresh ? (paripesa.data ?? null) : null,
+      betwinner: fresh ? (betwinner.data ?? null) : null,
     },
     fresh ? errors : {},
   );
@@ -154,6 +170,7 @@ export function CouponCodes({ legs }: { legs: Array<Leg> }): ReactElement {
     coldbet: fresh && coldbet.isPending,
     winwin: fresh && winwin.isPending,
     paripesa: fresh && paripesa.isPending,
+    betwinner: fresh && betwinner.isPending,
   };
 
   const status = (line: CodeRow): ReactElement => {
@@ -224,7 +241,7 @@ export function CouponCodes({ legs }: { legs: Array<Leg> }): ReactElement {
         }}
         className="w-full rounded-md bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground disabled:opacity-50"
       >
-        {pending ? "Création des codes…" : "Créer les 4 codes"}
+        {pending ? "Création des codes…" : "Créer les 5 codes"}
       </button>
       <p className="mt-1 text-center text-[11px] text-muted-foreground">
         Chaque bookmaker répond de son côté ; les lignes se remplissent au fur et à mesure.

@@ -1,9 +1,10 @@
 import type { CreateResult as ColdbetResult, Leg } from "./coldbet-coupon";
+import type { SaveResult as BetwinnerResult } from "./betwinner-coupon";
 import type { OneXResult } from "./onexbet-coupon";
 import type { SaveResult as ParipesaResult } from "./paripesa-coupon";
 import type { SaveResult as WinWinResult } from "./winwin-coupon";
 
-export type BookmakerKey = "onex" | "coldbet" | "winwin" | "paripesa";
+export type BookmakerKey = "onex" | "coldbet" | "winwin" | "paripesa" | "betwinner";
 
 export interface CodeRow {
   key: BookmakerKey;
@@ -16,12 +17,13 @@ export interface CodeRow {
   error: string | null;
 }
 
-// The four server functions answer in their own shapes; this is the one shape the page shows.
+// The five server functions answer in their own shapes; this is the one shape the page shows.
 export interface CodeResults {
   onex: OneXResult | null;
   coldbet: ColdbetResult | null;
   winwin: WinWinResult | null;
   paripesa: ParipesaResult | null;
+  betwinner: BetwinnerResult | null;
 }
 
 // Errors raised outside a bookmaker result (network, thrown handler) are added by the caller.
@@ -90,7 +92,22 @@ export function codeRows(results: CodeResults, errors: CodeErrors = {}): Array<C
     }
   }
 
-  const rows = [onex, coldbet, winwin, paripesa];
+  const betwinner = row("betwinner", "Betwinner");
+  if (results.betwinner !== null) {
+    betwinner.code = results.betwinner.code;
+    betwinner.error = results.betwinner.error;
+    betwinner.verified = results.betwinner.verified;
+    if (results.betwinner.code !== null) {
+      betwinner.detail =
+        results.betwinner.verified === true
+          ? "✓ Vérifié chez Betwinner"
+          : results.betwinner.verified === false
+            ? MISMATCH
+            : NO_CHECK;
+    }
+  }
+
+  const rows = [onex, coldbet, winwin, paripesa, betwinner];
   for (const line of rows) {
     line.error ??= errors[line.key] ?? null;
   }
