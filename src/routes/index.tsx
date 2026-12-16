@@ -56,7 +56,7 @@ function FeedError({ reset }: ErrorComponentProps): ReactElement {
 
 function Logo({ src, alt }: { src: string | null; alt: string }): ReactElement {
   if (src === null) {
-    return <div className="size-10 shrink-0 rounded-full bg-muted" aria-hidden />;
+    return <span className="block size-10 shrink-0 rounded-full bg-muted" aria-hidden />;
   }
   return (
     <img
@@ -64,7 +64,7 @@ function Logo({ src, alt }: { src: string | null; alt: string }): ReactElement {
       alt={alt}
       width={40}
       height={40}
-      className="size-10 shrink-0 object-contain drop-shadow-sm"
+      className="block size-10 shrink-0 object-contain drop-shadow-sm"
     />
   );
 }
@@ -139,6 +139,7 @@ function GameCard({ game }: { game: Game }): ReactElement {
             {live ? game.status || "en direct" : startTime(game.start)}
           </span>
         </div>
+        {/* The toggle is a button, so everything inside it stays phrasing content (spans only). */}
         <button
           type="button"
           onClick={() => {
@@ -147,11 +148,11 @@ function GameCard({ game }: { game: Game }): ReactElement {
           aria-expanded={open}
           className="mt-3 block w-full text-left"
         >
-          <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2">
-            <div className="flex min-w-0 items-center gap-2">
+          <span className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2">
+            <span className="flex min-w-0 items-center gap-2">
               <Logo src={game.homeLogo} alt={game.home} />
               <span className="truncate text-sm font-semibold">{game.home}</span>
-            </div>
+            </span>
             <span
               className={`rounded-xl px-3 py-1.5 font-mono text-base font-bold tabular-nums ${
                 live ? "bg-terminal text-background" : "bg-muted text-muted-foreground"
@@ -159,28 +160,28 @@ function GameCard({ game }: { game: Game }): ReactElement {
             >
               {game.score ?? "vs"}
             </span>
-            <div className="flex min-w-0 items-center justify-end gap-2">
+            <span className="flex min-w-0 items-center justify-end gap-2">
               <span className="truncate text-right text-sm font-semibold">{game.away}</span>
               <Logo src={game.awayLogo} alt={game.away} />
-            </div>
-          </div>
+            </span>
+          </span>
           {game.odds !== null && (
-            <dl className="mt-3 grid grid-cols-3 overflow-hidden rounded-lg border text-center text-xs">
+            <span className="mt-3 grid grid-cols-3 overflow-hidden rounded-lg border text-center text-xs">
               {[
                 { label: "1", value: game.odds.home },
                 { label: "X", value: game.odds.draw },
                 { label: "2", value: game.odds.away },
               ].map(({ label, value }) => (
-                <div key={label} className="border-r px-2 py-1.5 last:border-r-0 hover:bg-muted/60">
-                  <dt className="text-muted-foreground">{label}</dt>
-                  <dd className="font-semibold tabular-nums">{value ?? "—"}</dd>
-                </div>
+                <span key={label} className="border-r px-2 py-1.5 last:border-r-0 hover:bg-muted/60">
+                  <span className="block text-muted-foreground">{label}</span>
+                  <span className="block font-semibold tabular-nums">{value ?? "—"}</span>
+                </span>
               ))}
-            </dl>
+            </span>
           )}
-          <p className="mt-3 text-center text-[11px] font-medium text-primary">
+          <span className="mt-3 block text-center text-[11px] font-medium text-primary">
             {open ? "Masquer les paris ▲" : `${String(game.markets.length)} paris disponibles ▼`}
-          </p>
+          </span>
         </button>
         {open && (
           <div className="motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-top-1 motion-safe:duration-200">
@@ -303,6 +304,7 @@ function Index(): ReactElement {
               </Link>
               <Link
                 to="/coupon"
+                hash="winwin"
                 className="rounded-md border border-input px-3 py-2 font-medium transition-colors hover:border-primary/40 hover:text-primary"
               >
                 🔎 Charger un coupon WinWin

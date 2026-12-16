@@ -1,5 +1,28 @@
 import { z } from "zod";
 
+import {
+  ANDROID_UA,
+  JSON_HEADERS,
+  couponLegsError,
+  couponReadBody,
+  oddKey,
+  paramFor,
+  parseSaveReply,
+  postJson,
+  saveReplySchema,
+  standardCouponBody,
+  standardEvent,
+} from "./bookmaker-kit";
+import type {
+  CouponReadBody,
+  Http,
+  Posted,
+  StandardCouponBody,
+  StandardEvent,
+} from "./bookmaker-kit";
+
+export type { Http };
+
 // Coldbet coupon codes: isolated module, no secret. Network access goes through the injected `http`
 // so tests never call the bookmaker.
 
@@ -8,17 +31,14 @@ export const COLDBET_HOST = "coldbet1f.com";
 const PARTNER = 421;
 const TIMEOUT_MS = 7000;
 const HEADERS = {
-  "Content-Type": "application/json",
+  ...JSON_HEADERS,
   Accept: "application/json",
-  "User-Agent":
-    "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Mobile Safari/537.36",
+  "User-Agent": ANDROID_UA,
   "Accept-Language": "fr",
 };
 
 export const STORED_PRICE_WARNING =
   "cote du moment de la sélection, le bookmaker peut l'avoir ajustée";
-
-export type Http = (url: string, init: RequestInit) => Promise<Response>;
 
 export interface Leg {
   gameId: number;
@@ -30,16 +50,8 @@ export interface Leg {
   live: boolean;
 }
 
-export interface CouponEvent {
-  GameId: number;
-  Kind: 1 | 3;
-  Type: number;
-  Coef: number;
-  Price: number;
-  Param: number;
-  PlayerId: 0;
-  Seconds: 0;
-}
+export type CouponEvent = StandardEvent;
+export type SaveCouponBody = StandardCouponBody;
 
 export interface CreateResult {
   success: boolean;
@@ -59,10 +71,6 @@ export interface VerifyResult {
   reason: string | null;
 }
 
-const NO_LINE_TYPES = new Set([1, 2, 3, 4, 5, 6, 180, 181, 182, 183]);
-const LINE_TYPES = new Set([7, 8, 9, 10, 11, 12, 13, 14]);
-const EXACT_SCORE_TYPE = 731;
-
 // Exact score is sent as home + away / 1000 (2:1 -> 2.001), as the bookmaker feeds encode it.
 export function encodeScore(home: number, away: number): number {
   return home + away / 1000;
@@ -74,33 +82,11 @@ export function kindFor(leg: Leg): 1 | 3 {
 
 // Content check done before any network call.
 export function validateLegs(legs: Array<Leg>): string | null {
-  if (legs.length === 0) {
-    return "Le coupon est vide.";
-  }
-  const games = new Set<number>();
-  for (const leg of legs) {
-    const known =
-      NO_LINE_TYPES.has(leg.type) || LINE_TYPES.has(leg.type) || leg.type === EXACT_SCORE_TYPE;
-    if (!known) {
-      return `Marché non pris en charge par Coldbet (type ${String(leg.type)}).`;
-    }
-    if (!Number.isFinite(leg.param) || !Number.isFinite(leg.storedOdd) || leg.storedOdd <= 1) {
-      return `Pari invalide sur le match ${String(leg.gameId)}.`;
-    }
-    if (games.has(leg.gameId)) {
-      return `Deux paris sur le même match (${String(leg.gameId)}).`;
-    }
-    games.add(leg.gameId);
-  }
-  return null;
-}
-
-function paramFor(leg: Leg): number {
-  return NO_LINE_TYPES.has(leg.type) ? 0 : leg.param;
-}
-
-function oddKey(gameId: number, type: number, param: number): string {
-  return `${String(gameId)}:${String(type)}:${param.toFixed(3)}`;
+  return couponLegsError(legs, {
+    bookmaker: "Coldbet",
+    odd: (leg) => leg.storedOdd,
+    requireLine: false,
+  });
 }
 
 export function feedUrl(): string {
@@ -166,133 +152,59 @@ export interface Priced {
 export function priceLegs(legs: Array<Leg>, live: ReadonlyMap<string, number>): Priced {
   const warnings: Array<string> = [];
   const events = legs.map((leg, i): CouponEvent => {
-    const param = paramFor(leg);
+    const param = paramFor(leg.type, leg.param);
     const liveOdd = live.get(oddKey(leg.gameId, leg.type, param));
     if (liveOdd === undefined) {
       warnings.push(`Pari ${String(i + 1)} : ${STORED_PRICE_WARNING}.`);
     }
     const odd = liveOdd ?? leg.storedOdd;
-    return {
-      GameId: leg.gameId,
-      Kind: kindFor(leg),
-      Type: leg.type,
-      Coef: odd,
-      Price: odd,
-      Param: param,
-      PlayerId: 0,
-      Seconds: 0,
-    };
+    return standardEvent(leg, kindFor(leg), odd);
   });
   return { events, source: warnings.length > 0 ? "stored" : "live", warnings };
 }
 
-export interface SaveCouponBody {
-  Events: Array<CouponEvent>;
-  Summ: "0";
-  Lng: "fr";
-  Vid: 0;
-  Source: 0;
-  Type: 1 | 2;
-  CfView: 0;
-  notWait: false;
-  partner: number;
-}
-
-export interface GetCouponBody {
-  Guid: string;
-  Lng: "fr";
-  partner: number;
-}
-
 export function saveCouponBody(events: Array<CouponEvent>): SaveCouponBody {
-  return {
-    Events: events,
-    Summ: "0",
-    Lng: "fr",
-    Vid: 0,
-    Source: 0,
-    Type: events.length === 1 ? 1 : 2,
-    CfView: 0,
-    notWait: false,
-    partner: PARTNER,
-  };
+  return standardCouponBody(events, PARTNER);
 }
+
+export type GetCouponBody = CouponReadBody;
 
 export function getCouponBody(code: string): GetCouponBody {
-  return { Guid: code, Lng: "fr", partner: PARTNER };
+  return couponReadBody(code, PARTNER);
 }
 
-type PostResult = { ok: true; json: unknown } | { ok: false; error: string };
-
-async function post(
+function post<T>(
   http: Http,
   path: string,
   body: SaveCouponBody | GetCouponBody,
-): Promise<PostResult> {
-  let res: Response;
-  try {
-    res = await http(`${COLDBET_BASE_URL}/service-api/LiveBet/Open/${path}`, {
-      method: "POST",
-      headers: HEADERS,
-      body: JSON.stringify(body),
-      signal: AbortSignal.timeout(TIMEOUT_MS),
-    });
-  } catch {
-    return { ok: false, error: "Passerelle Coldbet injoignable (délai dépassé ou réseau)." };
-  }
-  if (res.status !== 200) {
-    return { ok: false, error: `Erreur de passerelle Coldbet (HTTP ${String(res.status)}).` };
-  }
-  try {
-    return { ok: true, json: await res.json() };
-  } catch {
-    return { ok: false, error: "Réponse illisible de Coldbet." };
-  }
+  schema: z.ZodType<T>,
+): Promise<Posted<T>> {
+  return postJson(http, `${COLDBET_BASE_URL}/service-api/LiveBet/Open/${path}`, body, {
+    bookmaker: "Coldbet",
+    headers: () => HEADERS,
+    schema,
+    timeoutMs: TIMEOUT_MS,
+  });
 }
-
-// Value is either the code itself or an object holding it under Guid, Code or Coupon.
-const codeSchema = z.union([
-  z.string().min(1),
-  z.object({ Guid: z.string().min(1) }).transform((v) => v.Guid),
-  z.object({ Code: z.string().min(1) }).transform((v) => v.Code),
-  z.object({ Coupon: z.string().min(1) }).transform((v) => v.Coupon),
-]);
-
-const saveSchema = z.object({
-  Success: z.boolean(),
-  Error: z.string().nullish(),
-  Value: z.unknown().optional(),
-});
 
 function isPriceChanged(message: string): boolean {
   return /price changed|cote.{0,20}(chang|modifi)/iu.test(message);
 }
 
 type SaveOutcome =
-  { kind: "code"; code: string } | { kind: "error"; error: string; priceChanged: boolean };
+  | { kind: "code"; code: string }
+  | { kind: "error"; error: string; priceChanged: boolean };
 
 async function save(http: Http, events: Array<CouponEvent>): Promise<SaveOutcome> {
-  const res = await post(http, "SaveCoupon", saveCouponBody(events));
-  if (!res.ok) {
+  const res = await post(http, "SaveCoupon", saveCouponBody(events), saveReplySchema);
+  if (res.kind === "unreachable") {
     return { kind: "error", error: res.error, priceChanged: false };
   }
-  const body = saveSchema.safeParse(res.json);
-  if (!body.success) {
-    return { kind: "error", error: "Réponse illisible de Coldbet.", priceChanged: false };
+  const reply = parseSaveReply(res.value, "Coldbet");
+  if (reply.kind === "refused") {
+    return { kind: "error", error: reply.error, priceChanged: isPriceChanged(reply.error) };
   }
-  if (!body.data.Success) {
-    const message = body.data.Error ?? "";
-    return {
-      kind: "error",
-      error: message === "" ? "Coldbet a refusé le coupon." : message,
-      priceChanged: isPriceChanged(message),
-    };
-  }
-  const code = codeSchema.safeParse(body.data.Value);
-  if (!code.success) {
-    return { kind: "error", error: "Le bookmaker n'a renvoyé aucun code", priceChanged: false };
-  }
-  return { kind: "code", code: code.data };
+  return { kind: "code", code: reply.code };
 }
 
 const couponSchema = z.object({
@@ -305,22 +217,12 @@ export async function verifyCode(
   expected: number,
   http: Http,
 ): Promise<VerifyResult> {
-  const res = await post(http, "GetCoupon", getCouponBody(code));
-  if (!res.ok) {
+  const res = await post(http, "GetCoupon", getCouponBody(code), couponSchema);
+  if (res.kind === "unreachable") {
     return { valid: false, verified: false, found: null, expected, reason: res.error };
   }
-  const body = couponSchema.safeParse(res.json);
-  if (!body.success) {
-    return {
-      valid: false,
-      verified: false,
-      found: null,
-      expected,
-      reason: "Réponse illisible de Coldbet.",
-    };
-  }
-  const found = body.data.Value?.Events?.length ?? 0;
-  if (body.data.Success === false || found === 0) {
+  const found = res.value.Value?.Events?.length ?? 0;
+  if (res.value.Success === false || found === 0) {
     return {
       valid: false,
       verified: true,

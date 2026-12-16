@@ -20,6 +20,37 @@ import { saveWinWinCode } from "../lib/winwin.functions";
 
 const SLOW_MS = 10_000;
 
+interface Runner {
+  run: (legs: Array<Leg>) => Promise<void>;
+  reset: () => void;
+  pending: () => boolean;
+  failed: () => boolean;
+}
+
+// One logged leg, in the shape the four standard bookmaker server functions validate.
+function standardLegs(legs: Array<Leg>) {
+  return legs.map((l) => ({
+    gameId: l.gameId,
+    type: l.type,
+    param: l.param,
+    odd: l.storedOdd,
+    live: l.live,
+    virtual: l.sport === "virtual",
+  }));
+}
+
+// Coldbet keeps the sport and calls the odd `storedOdd`.
+function coldbetLegs(legs: Array<Leg>) {
+  return legs.map((l) => ({
+    gameId: l.gameId,
+    type: l.type,
+    param: l.param,
+    storedOdd: l.storedOdd,
+    sport: l.sport,
+    live: l.live,
+  }));
+}
+
 export function CouponCodes({ legs }: { legs: Array<Leg> }): ReactElement {
   const saveOneX = useServerFn(save1xBetCode);
   const saveColdbet = useServerFn(createColdbetCode);
@@ -76,67 +107,67 @@ export function CouponCodes({ legs }: { legs: Array<Leg> }): ReactElement {
     };
   }, [pending]);
 
-  const oneXLegs = legs.map((l) => ({
-    gameId: l.gameId,
-    type: l.type,
-    param: l.param,
-    odd: l.storedOdd,
-    live: l.live,
-    virtual: l.sport === "virtual",
-  }));
-  const coldbetLegs = legs.map((l) => ({
-    gameId: l.gameId,
-    type: l.type,
-    param: l.param,
-    storedOdd: l.storedOdd,
-    sport: l.sport,
-    live: l.live,
-  }));
-
-  const runOne = async (bookmaker: BookmakerKey): Promise<void> => {
-    switch (bookmaker) {
-      case "onex":
-        await onex.mutateAsync({ data: { legs: oneXLegs } });
-        return;
-      case "coldbet":
-        await coldbet.mutateAsync({ data: { legs: coldbetLegs } });
-        return;
-      case "winwin":
-        await winwin.mutateAsync({ data: { legs: oneXLegs } });
-        return;
-      case "paripesa":
-        await paripesa.mutateAsync({ data: { legs: oneXLegs } });
-        return;
-      case "betwinner":
-        await betwinner.mutateAsync({ data: { legs: oneXLegs } });
-    }
-  };
-
-  const resetOne = (bookmaker: BookmakerKey): void => {
-    switch (bookmaker) {
-      case "onex":
+  // One runner per bookmaker: the lambdas above the JSX know each mutation's own input type, and
+  // the rest of the component drives them by key without a switch.
+  const runners: Record<BookmakerKey, Runner> = {
+    onex: {
+      run: async (current) => {
+        await onex.mutateAsync({ data: { legs: standardLegs(current) } });
+      },
+      reset: () => {
         onex.reset();
-        return;
-      case "coldbet":
+      },
+      pending: () => onex.isPending,
+      failed: () => onex.isError,
+    },
+    coldbet: {
+      run: async (current) => {
+        await coldbet.mutateAsync({ data: { legs: coldbetLegs(current) } });
+      },
+      reset: () => {
         coldbet.reset();
-        return;
-      case "winwin":
+      },
+      pending: () => coldbet.isPending,
+      failed: () => coldbet.isError,
+    },
+    winwin: {
+      run: async (current) => {
+        await winwin.mutateAsync({ data: { legs: standardLegs(current) } });
+      },
+      reset: () => {
         winwin.reset();
-        return;
-      case "paripesa":
+      },
+      pending: () => winwin.isPending,
+      failed: () => winwin.isError,
+    },
+    paripesa: {
+      run: async (current) => {
+        await paripesa.mutateAsync({ data: { legs: standardLegs(current) } });
+      },
+      reset: () => {
         paripesa.reset();
-        return;
-      case "betwinner":
+      },
+      pending: () => paripesa.isPending,
+      failed: () => paripesa.isError,
+    },
+    betwinner: {
+      run: async (current) => {
+        await betwinner.mutateAsync({ data: { legs: standardLegs(current) } });
+      },
+      reset: () => {
         betwinner.reset();
-    }
+      },
+      pending: () => betwinner.isPending,
+      failed: () => betwinner.isError,
+    },
   };
+
+  const runOne = (bookmaker: BookmakerKey): Promise<void> => runners[bookmaker].run(legs);
 
   const resetAll = (): void => {
-    onex.reset();
-    coldbet.reset();
-    winwin.reset();
-    paripesa.reset();
-    betwinner.reset();
+    for (const bookmaker of BOOKMAKER_KEYS) {
+      runners[bookmaker].reset();
+    }
   };
 
   const createAll = async (): Promise<void> => {
@@ -149,7 +180,7 @@ export function CouponCodes({ legs }: { legs: Array<Leg> }): ReactElement {
   };
 
   const retry = (bookmaker: BookmakerKey): void => {
-    resetOne(bookmaker);
+    runners[bookmaker].reset();
     setForKey(key);
     setCopied(null);
     setCopyFailed(null);
@@ -158,20 +189,10 @@ export function CouponCodes({ legs }: { legs: Array<Leg> }): ReactElement {
   };
 
   const errors: CodeErrors = {};
-  if (onex.isError) {
-    errors.onex = "Impossible de joindre 1xBet. Réessayez.";
-  }
-  if (coldbet.isError) {
-    errors.coldbet = "Impossible de joindre Coldbet. Réessayez.";
-  }
-  if (winwin.isError) {
-    errors.winwin = "Impossible de joindre WinWin. Réessayez.";
-  }
-  if (paripesa.isError) {
-    errors.paripesa = "Impossible de joindre Paripesa. Réessayez.";
-  }
-  if (betwinner.isError) {
-    errors.betwinner = "Impossible de joindre Betwinner. Réessayez.";
+  for (const bookmaker of BOOKMAKER_KEYS) {
+    if (runners[bookmaker].failed()) {
+      errors[bookmaker] = `Impossible de joindre ${BOOKMAKER_LABELS[bookmaker]}. Réessayez.`;
+    }
   }
 
   const rows = codeRows(
@@ -184,16 +205,11 @@ export function CouponCodes({ legs }: { legs: Array<Leg> }): ReactElement {
     },
     fresh ? errors : {},
   ).filter((line) => enabled.includes(line.key));
-  const running: Record<BookmakerKey, boolean> = {
-    onex: fresh && onex.isPending,
-    coldbet: fresh && coldbet.isPending,
-    winwin: fresh && winwin.isPending,
-    paripesa: fresh && paripesa.isPending,
-    betwinner: fresh && betwinner.isPending,
-  };
+  const isRunning = (bookmaker: BookmakerKey): boolean =>
+    fresh && runners[bookmaker].pending();
 
   const status = (line: CodeRow): ReactElement => {
-    if (running[line.key]) {
+    if (isRunning(line.key)) {
       return (
         <p className="text-[11px] text-muted-foreground">
           {slow ? "toujours en cours…" : "en cours…"}
@@ -340,7 +356,7 @@ export function CouponCodes({ legs }: { legs: Array<Leg> }): ReactElement {
                 ))}
               </ul>
             )}
-            {!running[line.key] && line.error !== null && (
+            {!isRunning(line.key) && line.error !== null && (
               <button
                 type="button"
                 onClick={() => {

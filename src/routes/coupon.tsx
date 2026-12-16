@@ -81,7 +81,7 @@ function WinWinLoad(): ReactElement {
   const result = mutation.data;
   const usable = code.trim().length > 0;
   return (
-    <section className="mt-4 rounded-2xl border bg-card p-4">
+    <section id="winwin" className="mt-4 scroll-mt-20 rounded-2xl border bg-card p-4">
       <h2 className="text-sm font-bold">Charger un coupon WinWin</h2>
       <p className="mt-1 text-xs text-muted-foreground">
         Un code de 5 caractères partagé depuis l&apos;onglet Enregistrer / Charger de WinWin.

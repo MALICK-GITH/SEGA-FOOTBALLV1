@@ -1,5 +1,24 @@
 import { z } from "zod";
 
+import {
+  DESKTOP_UA,
+  JSON_HEADERS,
+  couponLegsError,
+  engineEvent,
+  firstReachable,
+  hostOrder,
+  kindFor as legKind,
+  normalizeCode,
+  parseSaveReply,
+  postJson,
+  saveReplySchema,
+  storedEventsMatch,
+} from "./bookmaker-kit";
+import type { EngineEvent, Http, Posted } from "./bookmaker-kit";
+
+export { normalizeCode };
+export type { Http };
+
 // Betwinner coupon codes: isolated module, no secret. Network access goes through the injected
 // `http` so tests never call the bookmaker. Betwinner runs the 1xBet engine, so the event fields and
 // the GetCoupon answer are the ones the 1xBet and WinWin modules already read; only the saved body
@@ -15,8 +34,6 @@ const SAVE_PATH = "/service-api/LiveBet/Open/SaveCoupon";
 const GET_PATH = "/service-api/LiveBet/Open/GetCoupon";
 const TIMEOUT_MS = 7000;
 
-export type Http = (url: string, init: RequestInit) => Promise<Response>;
-
 export interface BetwinnerLeg {
   gameId: number;
   type: number;
@@ -26,20 +43,7 @@ export interface BetwinnerLeg {
   virtual: boolean;
 }
 
-export interface BetwinnerEvent {
-  GameId: number;
-  Type: number;
-  Coef: number;
-  Param: number;
-  PV: null;
-  PlayerId: 0;
-  Kind: 1 | 3;
-  InstrumentId: 0;
-  Seconds: 0;
-  Price: 0;
-  Expired: 0;
-  PlayersDuel: [];
-}
+export type BetwinnerEvent = EngineEvent;
 
 export interface BetwinnerBody {
   Events: Array<BetwinnerEvent>;
@@ -56,6 +60,7 @@ export interface BetwinnerBody {
   WithLobby: false;
 }
 
+// partner is mandatory on the read: without it Betwinner answers ErrorCode 1, "Неверный код".
 export interface GetCouponBody {
   Guid: string;
   partner: number;
@@ -70,59 +75,22 @@ export interface SaveResult {
   error: string | null;
 }
 
-const NO_LINE_TYPES = new Set([1, 2, 3, 4, 5, 6, 180, 181, 182, 183]);
-const LINE_TYPES = new Set([7, 8, 9, 10, 11, 12, 13, 14]);
-const EXACT_SCORE_TYPE = 731;
-const LINE_REQUIRED_TYPES = new Set([9, 10]);
-
 // SEGA games are virtual and in play for Betwinner, whatever the feed says: they take Kind 1. Only a
 // real match before kick-off is Kind 3. Checked on the live APIs: Kind 3 gives "événements terminés".
 export function kindFor(leg: BetwinnerLeg): 1 | 3 {
-  return leg.virtual || leg.live ? 1 : 3;
+  return legKind(leg);
 }
 
 export function validateLegs(legs: ReadonlyArray<BetwinnerLeg>): string | null {
-  if (legs.length === 0) {
-    return "Le coupon est vide.";
-  }
-  const games = new Set<number>();
-  for (const leg of legs) {
-    const known =
-      NO_LINE_TYPES.has(leg.type) || LINE_TYPES.has(leg.type) || leg.type === EXACT_SCORE_TYPE;
-    if (!known) {
-      return `Marché non pris en charge par Betwinner (type ${String(leg.type)}).`;
-    }
-    if (LINE_REQUIRED_TYPES.has(leg.type) && !(leg.param > 0)) {
-      return `Seuil manquant pour le pari Plus/Moins du match ${String(leg.gameId)}.`;
-    }
-    if (!Number.isFinite(leg.odd) || leg.odd <= 1) {
-      return `Cote invalide sur le match ${String(leg.gameId)}.`;
-    }
-    if (games.has(leg.gameId)) {
-      return `Deux paris sur le même match (${String(leg.gameId)}).`;
-    }
-    games.add(leg.gameId);
-  }
-  return null;
+  return couponLegsError(legs, {
+    bookmaker: "Betwinner",
+    odd: (leg) => leg.odd,
+    requireLine: true,
+  });
 }
 
 export function buildBody(legs: ReadonlyArray<BetwinnerLeg>): BetwinnerBody {
-  const events = legs.map((leg): BetwinnerEvent => {
-    return {
-      GameId: leg.gameId,
-      Type: leg.type,
-      Coef: leg.odd,
-      Param: NO_LINE_TYPES.has(leg.type) ? 0 : leg.param,
-      PV: null,
-      PlayerId: 0,
-      Kind: kindFor(leg),
-      InstrumentId: 0,
-      Seconds: 0,
-      Price: 0,
-      Expired: 0,
-      PlayersDuel: [],
-    };
-  });
+  const events = legs.map((leg): BetwinnerEvent => engineEvent(leg, kindFor(leg), leg.odd));
   return {
     Events: events,
     Vid: 0,
@@ -139,19 +107,13 @@ export function buildBody(legs: ReadonlyArray<BetwinnerLeg>): BetwinnerBody {
   };
 }
 
-export function normalizeCode(input: string): string {
-  return input.trim().toUpperCase();
-}
-
-// partner is mandatory on the read: without it Betwinner answers ErrorCode 1, "Неверный код".
 export function getCouponBody(code: string): GetCouponBody {
   return { Guid: normalizeCode(code), partner: BETWINNER_PARTNER };
 }
 
 function headersFor(host: string) {
   return {
-    "Content-Type": "application/json",
-    Accept: "application/json, text/plain, */*",
+    ...JSON_HEADERS,
     "Accept-Language": "fr",
     // The site's own request marks itself as the betting app; the endpoints answer without a signed
     // header but reject a body that does not look like the site's.
@@ -161,62 +123,26 @@ function headersFor(host: string) {
     "x-requested-with": "XMLHttpRequest",
     Origin: host,
     Referer: `${host}/fr`,
-    "User-Agent":
-      "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36",
+    "User-Agent": DESKTOP_UA,
   } satisfies Record<string, string>;
 }
 
 // An unreachable host (network, HTTP error, unreadable body) is worth trying on the next mirror;
 // a business refusal is parsed from the JSON and answers for every mirror.
-type Posted = { kind: "json"; json: unknown } | { kind: "unreachable"; error: string };
-
-async function post(
+function post<T>(
   http: Http,
   host: string,
   path: string,
   body: BetwinnerBody | GetCouponBody,
-): Promise<Posted> {
-  let res: Response;
-  try {
-    res = await http(`${host}${path}`, {
-      method: "POST",
-      headers: headersFor(host),
-      body: JSON.stringify(body),
-      signal: AbortSignal.timeout(TIMEOUT_MS),
-    });
-  } catch {
-    return {
-      kind: "unreachable",
-      error: "Passerelle Betwinner injoignable (délai dépassé ou réseau).",
-    };
-  }
-  if (res.status !== 200) {
-    return {
-      kind: "unreachable",
-      error: `Erreur de passerelle Betwinner (HTTP ${String(res.status)}).`,
-    };
-  }
-  try {
-    return { kind: "json", json: await res.json() };
-  } catch {
-    return { kind: "unreachable", error: "Réponse illisible de Betwinner." };
-  }
+  schema: z.ZodType<T>,
+): Promise<Posted<T>> {
+  return postJson(http, `${host}${path}`, body, {
+    bookmaker: "Betwinner",
+    headers: () => headersFor(host),
+    schema,
+    timeoutMs: TIMEOUT_MS,
+  });
 }
-
-// Value is either the code itself or an object holding it under Guid, Code or Coupon.
-const codeSchema = z.union([
-  z.string().min(1),
-  z.object({ Guid: z.string().min(1) }).transform((v) => v.Guid),
-  z.object({ Code: z.string().min(1) }).transform((v) => v.Code),
-  z.object({ Coupon: z.string().min(1) }).transform((v) => v.Coupon),
-]);
-
-const saveSchema = z.object({
-  Success: z.boolean(),
-  Value: z.unknown().optional(),
-  Error: z.string().nullish(),
-  ErrorCode: z.number().nullish(),
-});
 
 const loadedSchema = z.object({
   GameId: z.number(),
@@ -239,55 +165,41 @@ const couponSchema = z.object({
 });
 
 async function saveOn(http: Http, host: string, body: BetwinnerBody): Promise<SaveResult | null> {
-  const posted = await post(http, host, SAVE_PATH, body);
+  const posted = await post(http, host, SAVE_PATH, body, saveReplySchema);
   if (posted.kind === "unreachable") {
     return null;
   }
   const short = host.replace("https://", "");
-  const parsed = saveSchema.safeParse(posted.json);
-  if (!parsed.success) {
-    return null;
-  }
-  const code = codeSchema.safeParse(parsed.data.Value);
-  if (!parsed.data.Success || !code.success) {
-    const message = parsed.data.Success ? "Le bookmaker n'a renvoyé aucun code" : parsed.data.Error;
+  const reply = parseSaveReply(posted.value, "Betwinner");
+  if (reply.kind === "refused") {
     return {
       success: false,
       code: null,
       host: short,
       verified: null,
-      error:
-        message === null || message === undefined || message === ""
-          ? "Betwinner a refusé le coupon."
-          : message,
+      error: reply.error,
     };
   }
-  return { success: true, code: code.data, host: short, verified: null, error: null };
+  return { success: true, code: reply.code, host: short, verified: null, error: null };
 }
 
-// Tries each host in order (sequential on purpose, hence the recursion); moves on only when a
-// host is unreachable, because a refusal is the bookmaker's answer and the next mirror would repeat it.
+// Tries each host in order (sequential on purpose); moves on only when a host is unreachable,
+// because a refusal is the bookmaker's answer and the next mirror would repeat it.
 async function saveFrom(
   hosts: ReadonlyArray<string>,
   http: Http,
   body: BetwinnerBody,
-  index: number,
 ): Promise<SaveResult> {
-  const host = hosts[index];
-  if (host === undefined) {
-    return {
+  const saved = await firstReachable(hosts, (host) => saveOn(http, host, body));
+  return (
+    saved ?? {
       success: false,
       code: null,
       host: null,
       verified: null,
       error: "Betwinner est injoignable pour le moment. Réessayez.",
-    };
-  }
-  const saved = await saveOn(http, host, body);
-  if (saved !== null) {
-    return saved;
-  }
-  return saveFrom(hosts, http, body, index + 1);
+    }
+  );
 }
 
 // The mirror domain changes: BETWINNER_HOSTS carries the current one and the caller may pass another.
@@ -300,17 +212,12 @@ export async function saveCoupon(
   if (invalid !== null) {
     return { success: false, code: null, host: null, verified: null, error: invalid };
   }
-  const saved = await saveFrom(hosts, http, buildBody(legs), 0);
+  const saved = await saveFrom(hosts, http, buildBody(legs));
   if (!saved.success || saved.code === null) {
     return saved;
   }
   const verified = await verify(http, saved.code, legs, hosts, saved.host);
   return { ...saved, verified };
-}
-
-function sameBet(event: z.infer<typeof loadedSchema>, leg: BetwinnerLeg): boolean {
-  const param = NO_LINE_TYPES.has(leg.type) ? 0 : leg.param;
-  return event.Type === leg.type && Math.abs((event.Param ?? 0) - param) < 0.001;
 }
 
 // Reads the code back and compares every event with the legs that were sent. null means the
@@ -322,32 +229,14 @@ async function verifyOn(
   code: string,
   legs: ReadonlyArray<BetwinnerLeg>,
 ): Promise<boolean | null> {
-  const posted = await post(http, host, GET_PATH, getCouponBody(code));
+  const posted = await post(http, host, GET_PATH, getCouponBody(code), couponSchema);
   if (posted.kind === "unreachable") {
     return null;
   }
-  const parsed = couponSchema.safeParse(posted.json);
-  if (!parsed.success) {
-    return null;
-  }
-  if (parsed.data.Success === false) {
+  if (posted.value.Success === false) {
     return false;
   }
-  const events = parsed.data.Value?.Events ?? [];
-  if (events.length === 0 || events.length !== legs.length) {
-    return false;
-  }
-  const byGame = new Map(events.map((event) => [event.GameId, event]));
-  for (const leg of legs) {
-    const event = byGame.get(leg.gameId);
-    if (event === undefined || !sameBet(event, leg)) {
-      return false;
-    }
-    if (event.Expired === 1 || event.Block === true) {
-      return false;
-    }
-  }
-  return true;
+  return storedEventsMatch(posted.value.Value?.Events ?? [], legs);
 }
 
 function verify(
@@ -357,22 +246,7 @@ function verify(
   hosts: ReadonlyArray<string>,
   savedHost: string | null,
 ): Promise<boolean | null> {
-  const preferred = savedHost === null ? [] : [`https://${savedHost}`];
-  const ordered = [...preferred, ...hosts.filter((host) => !preferred.includes(host))];
-  return verifyFrom(http, ordered, code, legs, 0);
-}
-
-async function verifyFrom(
-  http: Http,
-  hosts: ReadonlyArray<string>,
-  code: string,
-  legs: ReadonlyArray<BetwinnerLeg>,
-  index: number,
-): Promise<boolean | null> {
-  const host = hosts[index];
-  if (host === undefined) {
-    return null;
-  }
-  const result = await verifyOn(http, host, code, legs);
-  return result ?? verifyFrom(http, hosts, code, legs, index + 1);
+  return firstReachable(hostOrder(savedHost, hosts), (host) =>
+    verifyOn(http, host, code, legs),
+  );
 }

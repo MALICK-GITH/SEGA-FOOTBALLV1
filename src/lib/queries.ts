@@ -54,9 +54,9 @@ export function predictionQuery(game: Game): ReturnType<typeof predictionOptions
 // carries the score and the minute, so a fresh answer is the answer to the same question, and the
 // client hydrates on the server's numbers instead of asking again with a slightly different feed.
 export function loadFeed(queryClient: QueryClient): Promise<FeedResult> {
-  return queryClient.query({ ...feedQuery, staleTime: FEED_STALE_MS });
+  return queryClient.ensureQueryData({ ...feedQuery, staleTime: FEED_STALE_MS });
 }
 
 export function loadPrediction(queryClient: QueryClient, game: Game): Promise<PredictionResult> {
-  return queryClient.query(predictionQuery(game));
+  return queryClient.ensureQueryData(predictionQuery(game));
 }

@@ -1,16 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
-import { z } from "zod";
+import { standardLegsInput } from "./bookmaker-kit";
 import { loadGames } from "./feed.functions";
 import { oddKey, save1xBetCoupon } from "./onexbet-coupon";
-
-const legSchema = z.object({
-  gameId: z.number().int().positive(),
-  type: z.number().int(),
-  param: z.number(),
-  odd: z.number(),
-  live: z.boolean(),
-  virtual: z.boolean(),
-});
 
 async function freshOdds(): Promise<ReadonlyMap<string, number>> {
   const odds = new Map<string, number>();
@@ -28,5 +19,5 @@ async function freshOdds(): Promise<ReadonlyMap<string, number>> {
 }
 
 export const save1xBetCode = createServerFn({ method: "POST" })
-  .validator(z.object({ legs: z.array(legSchema).max(30) }))
+  .validator(standardLegsInput)
   .handler(({ data }) => save1xBetCoupon(data.legs, fetch, freshOdds));

@@ -1,5 +1,32 @@
 import { z } from "zod";
 
+import {
+  DESKTOP_UA,
+  JSON_HEADERS,
+  couponLegsError,
+  couponReadBody,
+  firstReachable,
+  hostOrder,
+  kindFor as legKind,
+  oddKey,
+  paramFor,
+  parseSaveReply,
+  postJson,
+  saveReplySchema,
+  standardCouponBody,
+  standardEvent,
+  storedEventsMatch,
+} from "./bookmaker-kit";
+import type {
+  CouponReadBody,
+  Http,
+  StandardCouponBody,
+  StandardEvent,
+} from "./bookmaker-kit";
+
+export { oddKey };
+export type { Http };
+
 // Official 1xBet share codes: isolated module, no secret. Network goes through the injected `http`
 // and fresh odds through the injected `refresh`, so tests never call the bookmaker.
 
@@ -9,14 +36,8 @@ const GET_PATH = "/service-api/LiveBet/Open/GetCoupon";
 const PARTNER = 1;
 const TIMEOUT_MS = 7000;
 export const MAX_ATTEMPTS = 3;
-const HEADERS = {
-  "Content-Type": "application/json",
-  Accept: "application/json, text/plain, */*",
-  "User-Agent":
-    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36",
-};
+const HEADERS = { ...JSON_HEADERS, "User-Agent": DESKTOP_UA };
 
-export type Http = (url: string, init: RequestInit) => Promise<Response>;
 // Current odds keyed by oddKey(); an empty map when they cannot be read.
 export type Refresh = () => Promise<ReadonlyMap<string, number>>;
 
@@ -29,28 +50,8 @@ export interface OneXLeg {
   virtual: boolean;
 }
 
-export interface OneXEvent {
-  GameId: number;
-  Kind: 1 | 3;
-  Type: number;
-  Coef: number;
-  Price: number;
-  Param: number;
-  PlayerId: 0;
-  Seconds: 0;
-}
-
-export interface OneXBody {
-  Events: Array<OneXEvent>;
-  Summ: "0";
-  Lng: "fr";
-  Vid: 0;
-  Source: 0;
-  Type: 1 | 2;
-  CfView: 0;
-  notWait: false;
-  partner: number;
-}
+export type OneXEvent = StandardEvent;
+export type OneXBody = StandardCouponBody;
 
 export interface OneXResult {
   success: boolean;
@@ -62,79 +63,28 @@ export interface OneXResult {
   error: string | null;
 }
 
-const NO_LINE_TYPES = new Set([1, 2, 3, 4, 5, 6, 180, 181, 182, 183]);
-const LINE_TYPES = new Set([7, 8, 9, 10, 11, 12, 13, 14]);
-const EXACT_SCORE_TYPE = 731;
-const LINE_REQUIRED_TYPES = new Set([9, 10]);
-
-export function oddKey(gameId: number, type: number, param: number): string {
-  return `${String(gameId)}:${String(type)}:${param.toFixed(3)}`;
-}
-
 // SEGA games are virtual and in play for 1xBet, whatever the feed says: they take Kind 1. Only a real
 // match before kick-off is Kind 3. Checked on the live API: Kind 3 gives "événements terminés".
 export function kindFor(leg: OneXLeg): 1 | 3 {
-  return leg.virtual || leg.live ? 1 : 3;
+  return legKind(leg);
 }
 
-export function validateLegs(legs: Array<OneXLeg>): string | null {
-  if (legs.length === 0) {
-    return "Le coupon est vide.";
-  }
-  const games = new Set<number>();
-  for (const leg of legs) {
-    const known =
-      NO_LINE_TYPES.has(leg.type) || LINE_TYPES.has(leg.type) || leg.type === EXACT_SCORE_TYPE;
-    if (!known) {
-      return `Marché non pris en charge par 1xBet (type ${String(leg.type)}).`;
-    }
-    if (LINE_REQUIRED_TYPES.has(leg.type) && !(leg.param > 0)) {
-      return `Seuil manquant pour le pari Plus/Moins du match ${String(leg.gameId)}.`;
-    }
-    if (!Number.isFinite(leg.odd) || leg.odd <= 1) {
-      return `Cote invalide sur le match ${String(leg.gameId)}.`;
-    }
-    if (games.has(leg.gameId)) {
-      return `Deux paris sur le même match (${String(leg.gameId)}).`;
-    }
-    games.add(leg.gameId);
-  }
-  return null;
+export function validateLegs(legs: ReadonlyArray<OneXLeg>): string | null {
+  return couponLegsError(legs, {
+    bookmaker: "1xBet",
+    odd: (leg) => leg.odd,
+    requireLine: true,
+  });
 }
 
 export function buildBody(legs: Array<OneXLeg>, fresh: ReadonlyMap<string, number>): OneXBody {
   const events = legs.map((leg): OneXEvent => {
-    const param = NO_LINE_TYPES.has(leg.type) ? 0 : leg.param;
+    const param = paramFor(leg.type, leg.param);
     const odd = fresh.get(oddKey(leg.gameId, leg.type, param)) ?? leg.odd;
-    return {
-      GameId: leg.gameId,
-      Kind: kindFor(leg),
-      Type: leg.type,
-      Coef: odd,
-      Price: odd,
-      Param: param,
-      PlayerId: 0,
-      Seconds: 0,
-    };
+    return standardEvent(leg, kindFor(leg), odd);
   });
-  return {
-    Events: events,
-    Summ: "0",
-    Lng: "fr",
-    Vid: 0,
-    Source: 0,
-    Type: events.length > 1 ? 2 : 1,
-    CfView: 0,
-    notWait: false,
-    partner: PARTNER,
-  };
+  return standardCouponBody(events, PARTNER);
 }
-
-const replySchema = z.object({
-  Success: z.boolean(),
-  Value: z.unknown().optional(),
-  Error: z.string().nullish(),
-});
 
 const couponEventSchema = z.object({
   GameId: z.number(),
@@ -154,19 +104,10 @@ const couponSchema = z.object({
   Error: z.string().nullish(),
 });
 
-export interface OneXVerifyBody {
-  Guid: string;
-  Lng: "fr";
-  partner: number;
-}
+export type OneXVerifyBody = CouponReadBody;
 
 export function getCouponBody(code: string): OneXVerifyBody {
-  return { Guid: code, Lng: "fr", partner: PARTNER };
-}
-
-function sameBet(event: z.infer<typeof couponEventSchema>, leg: OneXLeg): boolean {
-  const param = NO_LINE_TYPES.has(leg.type) ? 0 : leg.param;
-  return event.Type === leg.type && Math.abs((event.Param ?? 0) - param) < 0.001;
+  return couponReadBody(code, PARTNER);
 }
 
 // Reads the code back and compares every event with the legs that were sent. null means the
@@ -177,43 +118,19 @@ async function verifyOn(
   code: string,
   legs: Array<OneXLeg>,
 ): Promise<boolean | null> {
-  let json: unknown;
-  try {
-    const res = await http(`${host}${GET_PATH}`, {
-      method: "POST",
-      headers: HEADERS,
-      body: JSON.stringify(getCouponBody(code)),
-      signal: AbortSignal.timeout(TIMEOUT_MS),
-    });
-    if (res.status !== 200) {
-      return null;
-    }
-    json = await res.json();
-  } catch {
+  const posted = await postJson(http, `${host}${GET_PATH}`, getCouponBody(code), {
+    bookmaker: "1xBet",
+    headers: () => HEADERS,
+    schema: couponSchema,
+    timeoutMs: TIMEOUT_MS,
+  });
+  if (posted.kind === "unreachable") {
     return null;
   }
-  const parsed = couponSchema.safeParse(json);
-  if (!parsed.success) {
-    return null;
-  }
-  if (parsed.data.Success === false) {
+  if (posted.value.Success === false) {
     return false;
   }
-  const events = parsed.data.Value?.Events ?? [];
-  if (events.length === 0 || events.length !== legs.length) {
-    return false;
-  }
-  const byGame = new Map(events.map((event) => [event.GameId, event]));
-  for (const leg of legs) {
-    const event = byGame.get(leg.gameId);
-    if (event === undefined || !sameBet(event, leg)) {
-      return false;
-    }
-    if (event.Expired === 1 || event.Block === true) {
-      return false;
-    }
-  }
-  return true;
+  return storedEventsMatch(posted.value.Value?.Events ?? [], legs);
 }
 
 function verify(
@@ -222,23 +139,9 @@ function verify(
   code: string,
   legs: Array<OneXLeg>,
 ): Promise<boolean | null> {
-  const ordered = [origin, ...ONEXBET_HOSTS.filter((host) => host !== origin)];
-  return verifyFrom(http, ordered, code, legs, 0);
-}
-
-async function verifyFrom(
-  http: Http,
-  hosts: ReadonlyArray<string>,
-  code: string,
-  legs: Array<OneXLeg>,
-  index: number,
-): Promise<boolean | null> {
-  const host = hosts[index];
-  if (host === undefined) {
-    return null;
-  }
-  const result = await verifyOn(http, host, code, legs);
-  return result ?? verifyFrom(http, hosts, code, legs, index + 1);
+  return firstReachable(hostOrder(origin, ONEXBET_HOSTS), (host) =>
+    verifyOn(http, host, code, legs),
+  );
 }
 
 type Sent =
@@ -247,36 +150,25 @@ type Sent =
   | { kind: "network"; error: string };
 
 async function sendTo(http: Http, host: string, body: OneXBody): Promise<Sent | null> {
-  let json: unknown;
-  try {
-    const res = await http(`${host}${SAVE_PATH}`, {
-      method: "POST",
-      headers: HEADERS,
-      body: JSON.stringify(body),
-      signal: AbortSignal.timeout(TIMEOUT_MS),
-    });
-    if (res.status !== 200) {
-      return null;
-    }
-    json = await res.json();
-  } catch {
+  const posted = await postJson(http, `${host}${SAVE_PATH}`, body, {
+    bookmaker: "1xBet",
+    headers: () => HEADERS,
+    schema: saveReplySchema,
+    timeoutMs: TIMEOUT_MS,
+  });
+  if (posted.kind === "unreachable") {
     return null;
   }
-  const reply = replySchema.safeParse(json);
-  if (!reply.success) {
-    return null;
+  const reply = parseSaveReply(posted.value, "1xBet");
+  if (reply.kind === "refused") {
+    return { kind: "refused", error: reply.error };
   }
-  const code = z.string().min(1).safeParse(reply.data.Value);
-  if (reply.data.Success && code.success) {
-    return {
-      kind: "code",
-      code: code.data,
-      host: host.replace("https://", ""),
-      origin: host,
-    };
-  }
-  const message = reply.data.Error ?? "";
-  return { kind: "refused", error: message === "" ? "1xBet a refusé le coupon." : message };
+  return {
+    kind: "code",
+    code: reply.code,
+    host: host.replace("https://", ""),
+    origin: host,
+  };
 }
 
 // Tries each host in order (sequential on purpose); moves on only when a host is unreachable.
